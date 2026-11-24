@@ -1,0 +1,4 @@
+* Initial F-Droid-ready release (v10.21)
+* 4-chunk parallel downloader, HLS & yt-dlp extraction, FFmpeg muxing/editing
+* AES-256-GCM Private Vault with Biometric/PIN lock and Keystore-encrypted sessions
+* Built-in Media3 player, document viewers, and English/Arabic RTL support

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_teal">#FF579594</color>
+    <color name="brand_teal_accent">#FF6A9A9A</color>
+    <color name="dark_bg">#FF12121A</color>
+    <color name="dark_surface">#FF17171F</color>
+    <color name="light_bg">#FFF5F7F7</color>
+    <color name="error_red">#FFCF4647</color>
+</resources>

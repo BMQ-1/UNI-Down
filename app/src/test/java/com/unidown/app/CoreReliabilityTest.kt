@@ -1,0 +1,66 @@
+package com.unidown.app
+
+import com.unidown.app.data.model.MediaLink
+import com.unidown.app.engine.downloader.DownloadService
+import com.unidown.app.engine.ffmpeg.FFmpegMuxer
+import com.unidown.app.engine.security.VaultCryptoHelper
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class CoreReliabilityTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun selectPreferredLink_respectsQualityAndAudioPreference() {
+        val links = listOf(
+            MediaLink(quality = "1080p", extension = "mp4"),
+            MediaLink(quality = "720p", extension = "mp4"),
+            MediaLink(quality = "Audio M4A (128 kbps)", extension = "m4a")
+        )
+        assertEquals("1080p", DownloadService.selectPreferredLink(links, "BEST")?.quality)
+        assertEquals("720p", DownloadService.selectPreferredLink(links, "720")?.quality)
+        assertEquals("m4a", DownloadService.selectPreferredLink(links, "AUDIO")?.extension)
+        assertEquals("1080p", DownloadService.selectPreferredLink(links, "480")?.quality)
+    }
+
+    @Test
+    fun vaultCryptoHelper_displayNameStripsUvaultSuffix() {
+        val plain = File("/tmp/clip.mp4")
+        val enc = File("/tmp/clip.mp4.uvault")
+        assertFalse(VaultCryptoHelper.isEncryptedVaultFile(plain))
+        assertTrue(VaultCryptoHelper.isEncryptedVaultFile(enc))
+        assertEquals("clip.mp4", VaultCryptoHelper.displayName(enc))
+        assertEquals("clip.mp4", VaultCryptoHelper.displayName(plain))
+    }
+
+    @Test
+    fun downloadService_uniqueFileAndSanitizePreventCollisions() {
+        val dir = tempFolder.newFolder("dl")
+        File(dir, "video.mp4").writeText("a")
+        val unique = DownloadService.uniqueFile(dir, "video.mp4")
+        assertEquals("video_(1).mp4", unique.name)
+
+        val cleaned = DownloadService.sanitizeFileName("foo/bar:baz*qux?\n")
+        assertFalse(cleaned.contains("/"))
+        assertFalse(cleaned.contains(":"))
+        assertFalse(cleaned.contains("*"))
+    }
+
+    @Test
+    fun ffmpegMuxer_formatCommandTemplateResolvesTokens() {
+        val dir = tempFolder.newFolder("mux")
+        val (cmd, outPath) = FFmpegMuxer.formatCommandTemplate(
+            dir,
+            "-i Array(0:1, -i ) -c copy Name(out.mp4)",
+            listOf("/tmp/v.mp4", "/tmp/a.m4a")
+        )
+        assertTrue(cmd.contains("\"/tmp/v.mp4\""))
+        assertTrue(cmd.contains("\"/tmp/a.m4a\""))
+        assertTrue(outPath.endsWith(".mp4"))
+    }
+}

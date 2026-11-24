@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="unidown_files" path="UniDownFiles/" />
+    <external-files-path name="all_app_files" path="." />
+    <external-path name="public_downloads" path="Download/" />
+    <cache-path name="vault_cache" path="vault_preview/" />
+</paths>

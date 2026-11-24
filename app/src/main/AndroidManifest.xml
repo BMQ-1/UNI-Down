@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
+    <application
+        android:name="com.unidown.app.UniDownApp"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_icon1"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
+        android:roundIcon="@mipmap/ic_icon1_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.UniDown"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name="com.unidown.app.MainActivity"
+            android:configChanges="orientation|uiMode|screenSize|locale|layoutDirection"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Dynamic Launcher Icon Aliases matching original APK -->
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon1"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon1"
+            android:roundIcon="@mipmap/ic_icon1_round"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon2"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon2_new"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon3"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon3"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon4"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon4"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon5"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon5"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon6"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon6"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon7"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon7"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.unidown.app.UniDownIcon8"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon8"
+            android:targetActivity="com.unidown.app.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name="com.unidown.app.ui.player.MediaPlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:exported="false"
+            android:supportsPictureInPicture="true" />
+
+        <activity
+            android:name="com.unidown.app.ui.viewers.PdfViewerActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="com.unidown.app.ui.viewers.DocViewerActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="application/x-subrip" />
+                <data android:mimeType="text/vtt" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="com.unidown.app.ui.viewers.TextEditorActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name="com.unidown.app.ui.viewers.GifViewerActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="false" />
+
+        <activity
+            android:name="com.unidown.app.ui.editors.VideoEditorActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="false" />
+
+        <activity
+            android:name="com.unidown.app.ui.editors.ImageEditorActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="false" />
+
+        <activity
+            android:name="com.unidown.app.ui.instagram.InstagramLoginActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="false" />
+        <activity
+            android:name="com.unidown.app.ui.security.SiteCookieLoginActivity"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:exported="false" />
+
+        <activity
+            android:name="com.unidown.app.ui.instagram.QuickDownloadActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/quick_download_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="com.unidown.app.engine.downloader.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <service
+            android:name="com.unidown.app.ui.player.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
