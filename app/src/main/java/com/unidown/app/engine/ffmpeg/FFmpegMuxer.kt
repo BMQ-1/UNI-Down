@@ -159,14 +159,61 @@ object FFmpegMuxer {
         endSec: Double
     ): Result<File> = withContext(Dispatchers.IO) {
         val out = File(outputPath)
+        out.parentFile?.mkdirs()
         val duration = (endSec - startSec).coerceAtLeast(0.5)
-        val cmd = "-y -ss $startSec -i \"$inputPath\" -t $duration -c copy \"$outputPath\""
+        val cmd = "-y -ss $startSec -i \"${safeArg(inputPath)}\" -t $duration -c copy \"${safeArg(outputPath)}\""
         val res = runCommand(cmd)
         if (res.isSuccess) Result.success(out)
         else {
-            val reencodeCmd = "-y -ss $startSec -i \"$inputPath\" -t $duration \"$outputPath\""
+            val reencodeCmd = "-y -ss $startSec -i \"${safeArg(inputPath)}\" -t $duration \"${safeArg(outputPath)}\""
             runCommand(reencodeCmd).map { out }
         }
+    }
+
+    /**
+     * Converts audio to 320 kbps MP3 (or tags M4A/MP3) with embedded title, artist, and optional JPEG/PNG cover art.
+     */
+    suspend fun convertAndTagAudio(
+        inputPath: String,
+        outputPath: String,
+        title: String,
+        artist: String?,
+        coverArtPath: String? = null,
+        transcodeToMp3: Boolean = true
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val out = File(outputPath)
+        out.parentFile?.mkdirs()
+        val safeTitle = safeArg(title)
+        val safeArtist = safeArg(artist.orEmpty())
+        val hasCover = !coverArtPath.isNullOrBlank() && File(coverArtPath).let { it.exists() && it.length() > 0L }
+        val metaFlags = buildString {
+            if (safeTitle.isNotBlank()) append("-metadata title=\"$safeTitle\" ")
+            if (safeArtist.isNotBlank()) append("-metadata artist=\"$safeArtist\" ")
+        }
+        val cmd = if (transcodeToMp3) {
+            if (hasCover) {
+                "-y -i \"${safeArg(inputPath)}\" -i \"${safeArg(coverArtPath!!)}\" -map 0:a:0 -map 1:v:0 -c:a libmp3lame -b:a 320k -c:v mjpeg -id3v2_version 3 -metadata:s:v title=\"Album cover\" -metadata:s:v comment=\"Cover (front)\" $metaFlags\"${safeArg(outputPath)}\""
+            } else {
+                "-y -i \"${safeArg(inputPath)}\" -vn -c:a libmp3lame -b:a 320k -id3v2_version 3 $metaFlags\"${safeArg(outputPath)}\""
+            }
+        } else {
+            if (hasCover) {
+                "-y -i \"${safeArg(inputPath)}\" -i \"${safeArg(coverArtPath!!)}\" -map 0:a:0 -map 1:v:0 -c:a copy -c:v mjpeg -disposition:v attached_pic $metaFlags\"${safeArg(outputPath)}\""
+            } else {
+                "-y -i \"${safeArg(inputPath)}\" -vn -c:a copy $metaFlags\"${safeArg(outputPath)}\""
+            }
+        }
+        val res = runCommand(cmd)
+        if (res.isSuccess) Result.success(out)
+        else if (hasCover) {
+            // Fallback without cover art if cover codec fails
+            val fallback = if (transcodeToMp3) {
+                "-y -i \"${safeArg(inputPath)}\" -vn -c:a libmp3lame -b:a 320k -id3v2_version 3 $metaFlags\"${safeArg(outputPath)}\""
+            } else {
+                "-y -i \"${safeArg(inputPath)}\" -vn -c:a copy $metaFlags\"${safeArg(outputPath)}\""
+            }
+            runCommand(fallback).map { out }
+        } else res.map { out }
     }
 
     suspend fun rotateVideo(

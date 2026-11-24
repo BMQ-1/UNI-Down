@@ -674,6 +674,10 @@ fun SearchScreen(
         var subTracks by remember(info.url) { mutableStateOf(info.subtitles) }
         var selectedSub by remember(info.url) { mutableStateOf<SubtitleTrack?>(null) }
         var loadingSubs by remember(info.url) { mutableStateOf(false) }
+        var saveToVault by remember(info.url) { mutableStateOf(false) }
+        var showClipInputs by remember(info.url) { mutableStateOf(false) }
+        var clipStartText by remember(info.url) { mutableStateOf("") }
+        var clipEndText by remember(info.url) { mutableStateOf("") }
 
         ModalBottomSheet(
             onDismissRequest = { extractedInfo = null },
@@ -743,6 +747,44 @@ fun SearchScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+
+                // Direct-to-Vault & Clip Range Quick Toggles
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = saveToVault,
+                        onClick = { saveToVault = !saveToVault },
+                        leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.save_to_vault_direct)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                    )
+                    FilterChip(
+                        selected = showClipInputs,
+                        onClick = { showClipInputs = !showClipInputs },
+                        leadingIcon = { Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.clip_range_label)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                    )
+                }
+                if (showClipInputs) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = clipStartText,
+                            onValueChange = { clipStartText = it },
+                            placeholder = { Text(stringResource(R.string.clip_start_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = clipEndText,
+                            onValueChange = { clipEndText = it },
+                            placeholder = { Text(stringResource(R.string.clip_end_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
 
                 // Subtitles Picker Row
                 Row(
@@ -814,12 +856,17 @@ fun SearchScreen(
                                         extractedInfo = null
                                     } else {
                                         scope.launch {
+                                            val sSec = if (showClipInputs) com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(clipStartText) else null
+                                            val eSec = if (showClipInputs) com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(clipEndText) else null
                                             DownloadService.enqueue(
                                                 context,
                                                 info,
                                                 link,
                                                 subtitleUrl = selectedSub?.url,
-                                                subtitleLang = selectedSub?.lang
+                                                subtitleLang = selectedSub?.lang,
+                                                saveToVault = saveToVault,
+                                                clipStartSec = sSec,
+                                                clipEndSec = eSec
                                             )
                                             Toast.makeText(context, R.string.link_added, Toast.LENGTH_SHORT).show()
                                             extractedInfo = null

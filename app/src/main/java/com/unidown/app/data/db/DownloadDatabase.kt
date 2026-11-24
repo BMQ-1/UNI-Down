@@ -18,7 +18,7 @@ class DownloadConverters {
         runCatching { DownloadStatus.valueOf(value) }.getOrDefault(DownloadStatus.FAILED)
 }
 
-@Database(entities = [DownloadEntity::class], version = 3, exportSchema = false)
+@Database(entities = [DownloadEntity::class], version = 4, exportSchema = false)
 @TypeConverters(DownloadConverters::class)
 abstract class DownloadDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
@@ -40,13 +40,23 @@ abstract class DownloadDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN saveToVault INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN convertToMp3 INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN artist TEXT")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN clipStartSec REAL")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN clipEndSec REAL")
+            }
+        }
+
         fun getInstance(context: Context): DownloadDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     DownloadDatabase::class.java,
                     "unidown_downloads.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
             }
         }
     }

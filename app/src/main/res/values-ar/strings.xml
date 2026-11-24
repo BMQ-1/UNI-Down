@@ -91,6 +91,11 @@
     <string name="ytdlp_updated">تم تحديث yt-dlp إلى %1$s</string>
     <string name="ytdlp_up_to_date">yt-dlp محدّث بالفعل (%1$s)</string>
     <string name="quick_download_label">تحميل سريع (UNI-Down)</string>
+    <string name="share_configure_label">UNI-Down · اختيار الجودة والتنزيل</string>
+    <string name="save_to_vault_direct">حفظ في الخزنة</string>
+    <string name="clip_range_label">قص مقطع</string>
+    <string name="clip_start_hint">البداية (mm:ss)</string>
+    <string name="clip_end_hint">النهاية (mm:ss)</string>
     <string name="sec_instagram">حساب إنستغرام (القصص والخاصة)</string>
     <string name="ig_login">تسجيل الدخول إلى إنستغرام</string>
     <string name="ig_logout">تسجيل الخروج</string>

@@ -27,10 +27,12 @@ import com.unidown.app.data.model.MediaUrl
 import com.unidown.app.data.prefs.DownloadPathMode
 import com.unidown.app.engine.extractor.MediaExtractorEngine
 import com.unidown.app.engine.ffmpeg.FFmpegMuxer
+import com.unidown.app.engine.files.FileManagerRepository
 import com.unidown.app.engine.files.PublicMediaExporter
 import com.unidown.app.engine.instagram.InstagramLoginRequiredException
 import com.unidown.app.engine.security.SecurityPrivacyHelper
 import com.unidown.app.engine.security.SiteCookieStore
+import com.unidown.app.engine.security.VaultCryptoHelper
 import com.unidown.app.ui.instagram.InstagramLoginActivity
 import com.unidown.app.R
 import kotlinx.coroutines.CoroutineScope
@@ -42,9 +44,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLongArray
 
 class DownloadService : Service() {
@@ -57,8 +62,21 @@ class DownloadService : Service() {
     private val cancelledFlags = ConcurrentHashMap<Long, Boolean>()
     private val bypassWifiOnceIds = ConcurrentHashMap.newKeySet<Long>()
     private val refreshedOnceIds = ConcurrentHashMap.newKeySet<Long>()
+    private val quickExtractSemaphore = Semaphore(2)
+    private val pendingQuickExtracts = AtomicInteger(0)
+
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        activeJobs.keys.forEach { pauseTask(it) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -95,13 +113,16 @@ class DownloadService : Service() {
     }
 
     private fun handleQuickUrl(rawUrl: String, qualityOverride: String? = null) {
-        startForeground(NOTIF_ID, buildNotification("Quick Download…", -1))
+        pendingQuickExtracts.incrementAndGet()
+        startForeground(NOTIF_ID, buildSummaryNotification("Extracting media…"))
         scope.launch {
             try {
-                val res = MediaExtractorEngine(applicationContext).extract(
-                    rawUrl,
-                    UniDownApp.instance.prefs.customExtractorUrl.value
-                )
+                val res = quickExtractSemaphore.withPermit {
+                    MediaExtractorEngine(applicationContext).extract(
+                        rawUrl,
+                        UniDownApp.instance.prefs.customExtractorUrl.value
+                    )
+                }
                 res.onSuccess { info ->
                     val preferred = qualityOverride?.takeIf { it.isNotBlank() } ?: UniDownApp.instance.prefs.preferredQuality.value
                     val targets = if (info.site.equals("Instagram", ignoreCase = true) && info.links.size > 1) {
@@ -130,7 +151,7 @@ class DownloadService : Service() {
                     )
                 }
             } finally {
-                if (activeJobs.isEmpty()) {
+                if (pendingQuickExtracts.decrementAndGet() == 0 && activeJobs.isEmpty()) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -141,7 +162,7 @@ class DownloadService : Service() {
     private fun startDownloadTask(id: Long) {
         if (activeJobs.containsKey(id)) return
         cancelledFlags[id] = false
-        startForeground(NOTIF_ID, buildNotification("Preparing download…", -1))
+        startForeground(NOTIF_ID, buildSummaryNotification("Downloading…"))
 
         val job = scope.launch {
             val dao = UniDownApp.instance.database.downloadDao()
@@ -190,11 +211,11 @@ class DownloadService : Service() {
                         onProgress = { downloaded, total, speed, eta ->
                             dao.updateProgress(id, downloaded, total, speed, eta)
                             val pct = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 99) else -1
-                            updateNotification(entity.title, pct)
+                            updateItemNotification(id, entity.title, pct)
                         },
                         onMerging = {
                             dao.updateStatus(id, DownloadStatus.MERGING)
-                            updateNotification("Remuxing ${entity.title}…", -1)
+                            updateItemNotification(id, "Remuxing ${entity.title}…", -1)
                         }
                     )
                     res.getOrThrow()
@@ -202,19 +223,24 @@ class DownloadService : Service() {
                 } else if (urls.size <= 1) {
                     val u = urls.firstOrNull() ?: throw IllegalStateException("No download URL")
                     val reqHeaders = enrichWithCookies(u.url, entity.sourceUrl, u.request?.headers.orEmpty())
+                    val rawDest = if (entity.convertToMp3 && !u.extension.equals("mp3", true)) {
+                        File(targetDir, ".raw_${entity.groupId}.${u.extension.ifBlank { "m4a" }}")
+                    } else {
+                        finalFile
+                    }
                     val res = downloader.downloadFile(
                         url = u.url,
                         headers = reqHeaders,
-                        destFile = finalFile,
+                        destFile = rawDest,
                         isCancelled = { cancelledFlags[id] == true },
                         parallelChunks = parallelCount
                     ) { downloaded, total, speed, eta ->
                         dao.updateProgress(id, downloaded, total, speed, eta)
                         val pct = if (total > 0) ((downloaded * 100) / total).toInt() else -1
-                        updateNotification(entity.title, pct)
+                        updateItemNotification(id, entity.title, pct)
                     }
                     res.getOrThrow()
-                    finishSuccess(id, finalFile)
+                    finishSuccess(id, rawDest)
                 } else {
                     // Concurrent multi-stream download + instant FFmpeg remux
                     val tempDir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "tmp_${entity.groupId}").apply { mkdirs() }
@@ -250,7 +276,7 @@ class DownloadService : Service() {
                                         }
                                         val pct = if (sumTotal > 0) ((sumDown * 100) / sumTotal).toInt().coerceIn(0, 99) else -1
                                         dao.updateProgress(id, sumDown, if (sumTotal > 0) sumTotal else -1L, speed, eta)
-                                        updateNotification(entity.title, pct)
+                                        updateItemNotification(id, entity.title, pct)
                                     }
                                 }
                                 res.getOrThrow()
@@ -260,7 +286,7 @@ class DownloadService : Service() {
                     }
 
                     dao.updateStatus(id, DownloadStatus.MERGING)
-                    updateNotification("Merging ${entity.title}…", -1)
+                    updateItemNotification(id, "Merging ${entity.title}…", -1)
 
                     if (!commands.isNullOrEmpty()) {
                         val (cmd, genOut) = FFmpegMuxer.formatCommandTemplate(targetDir, commands[0], partFiles)
@@ -304,8 +330,9 @@ class DownloadService : Service() {
                 }
             } finally {
                 activeJobs.remove(id)
+                cancelItemNotification(id)
                 val startedNext = startNextQueuedIfRoom()
-                if (activeJobs.isEmpty() && !startedNext) {
+                if (activeJobs.isEmpty() && !startedNext && pendingQuickExtracts.get() == 0) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -345,8 +372,47 @@ class DownloadService : Service() {
         val dao = UniDownApp.instance.database.downloadDao()
         val entity = dao.getById(id)
         var finalOutput = outputFile
+
+        // 1. Optional Time-Range Clipping
+        if (entity != null && entity.clipStartSec != null && entity.clipEndSec != null &&
+            entity.clipEndSec > entity.clipStartSec
+        ) {
+            dao.updateStatus(id, DownloadStatus.MERGING)
+            updateItemNotification(id, "Clipping ${entity.title}…", -1)
+            val clippedOut = File(finalOutput.parentFile, "${finalOutput.nameWithoutExtension}_clip.${finalOutput.extension}")
+            val clipRes = FFmpegMuxer.trimMedia(finalOutput.absolutePath, clippedOut.absolutePath, entity.clipStartSec, entity.clipEndSec)
+            if (clipRes.isSuccess && clippedOut.exists() && clippedOut.length() > 0L) {
+                finalOutput.delete()
+                finalOutput = clippedOut
+            }
+        }
+
+        // 2. Optional MP3 Conversion + Cover Art & ID3/MP4 Tagging
+        if (entity != null && (entity.convertToMp3 || (finalOutput.extension.equals("m4a", true) && prefs.embedMetadata.value))) {
+            dao.updateStatus(id, DownloadStatus.MERGING)
+            updateItemNotification(id, "Tagging ${entity.title}…", -1)
+            val coverFile = downloadThumbnailForCover(entity.thumbnailUrl, entity.groupId)
+            val targetExt = if (entity.convertToMp3) "mp3" else finalOutput.extension
+            val targetDir = File(entity.targetDir).apply { mkdirs() }
+            val taggedDest = uniqueFile(targetDir, sanitizeFileName("${entity.fileName}.$targetExt"))
+            val tagRes = FFmpegMuxer.convertAndTagAudio(
+                inputPath = finalOutput.absolutePath,
+                outputPath = taggedDest.absolutePath,
+                title = entity.title,
+                artist = entity.artist?.ifBlank { entity.site } ?: entity.site,
+                coverArtPath = coverFile?.absolutePath,
+                transcodeToMp3 = entity.convertToMp3
+            )
+            coverFile?.delete()
+            if (tagRes.isSuccess && taggedDest.exists() && taggedDest.length() > 0L) {
+                if (finalOutput.absolutePath != taggedDest.absolutePath) finalOutput.delete()
+                finalOutput = taggedDest
+            }
+        }
+
+        // 3. Optional Subtitles
         if (entity != null && prefs.autoDownloadSubtitles.value && entity.subtitleUrl.isNullOrBlank() &&
-            outputFile.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov")
+            finalOutput.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov")
         ) {
             val tracks = runCatching { MediaExtractorEngine(applicationContext).extractSubtitles(entity.sourceUrl) }.getOrNull().orEmpty()
             val prefLang = prefs.preferredSubtitleLang.value
@@ -354,25 +420,55 @@ class DownloadService : Service() {
                 ?: tracks.firstOrNull { it.lang.startsWith(prefLang, ignoreCase = true) }
                 ?: tracks.firstOrNull()
             if (match != null) {
-                finalOutput = downloadAndAttachSubtitle(outputFile, match.url, match.lang, match.ext, prefs.embedMetadata.value)
+                finalOutput = downloadAndAttachSubtitle(finalOutput, match.url, match.lang, match.ext, prefs.embedMetadata.value)
             }
         } else if (entity != null && !entity.subtitleUrl.isNullOrBlank() &&
-            outputFile.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov")
+            finalOutput.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov")
         ) {
             finalOutput = downloadAndAttachSubtitle(
-                outputFile,
+                finalOutput,
                 entity.subtitleUrl,
                 entity.subtitleLang ?: "sub",
                 if (entity.subtitleUrl.contains("fmt=srt")) "srt" else "vtt",
                 prefs.embedMetadata.value
             )
         }
-        dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
-        if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
-            PublicMediaExporter.exportToDevice(applicationContext, finalOutput, prefs.publicFolderName.value)
+
+        // 4. Direct-to-Vault vs Public Gallery Export
+        if (entity?.saveToVault == true) {
+            val vaultDir = FileManagerRepository(applicationContext).vaultDir
+            val vaulted = if (prefs.vaultEncryptFiles.value) {
+                runCatching { VaultCryptoHelper.encryptIntoVault(finalOutput, vaultDir) }.getOrDefault(finalOutput)
+            } else {
+                val dest = uniqueFile(vaultDir.apply { mkdirs() }, finalOutput.name)
+                if (finalOutput.renameTo(dest)) dest else finalOutput
+            }
+            finalOutput = vaulted
+            dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
+        } else {
+            dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
+            if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
+                PublicMediaExporter.exportToDevice(applicationContext, finalOutput, prefs.publicFolderName.value)
+            }
         }
         if (prefs.autoDeleteCompleted.value) {
             dao.deleteById(id)
+        }
+    }
+
+    private suspend fun downloadThumbnailForCover(thumbUrl: String?, groupId: Int): File? {
+        if (thumbUrl.isNullOrBlank()) return null
+        val dest = File(cacheDir, "cover_${groupId}.jpg")
+        val res = downloader.downloadFile(
+            url = thumbUrl,
+            headers = emptyMap(),
+            destFile = dest,
+            isCancelled = { false },
+            parallelChunks = 2
+        ) { _, _, _, _ -> }
+        return if (res.isSuccess && dest.exists() && dest.length() > 0L) dest else {
+            dest.delete()
+            null
         }
     }
 
@@ -436,70 +532,9 @@ class DownloadService : Service() {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
-    private fun exportToPublicMediaStore(context: Context, sourceFile: File, albumName: String) {
-        if (!sourceFile.exists() || sourceFile.length() <= 0L) return
-        val ext = sourceFile.extension.lowercase()
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: when (ext) {
-            "mp4", "mkv", "webm", "mov", "avi" -> "video/$ext"
-            "jpg", "jpeg" -> "image/jpeg"
-            "png", "webp", "gif" -> "image/$ext"
-            "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
-            else -> "application/octet-stream"
-        }
-
-        val cleanAlbum = albumName.replace(Regex("[\\\\/:*?\"<>|\\n\\r]+"), "_").trim().ifBlank { "UNI-Down" }
-        val isVideo = mime.startsWith("video/")
-        val isImage = mime.startsWith("image/")
-        val isAudio = mime.startsWith("audio/")
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val (collection, baseDir) = when {
-                isVideo -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MOVIES
-                isImage -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_PICTURES
-                isAudio -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MUSIC
-                else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
-            }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, sourceFile.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$baseDir/$cleanAlbum")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            runCatching {
-                val resolver = context.contentResolver
-                val uri = resolver.insert(collection, values) ?: return
-                try {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        sourceFile.inputStream().use { input -> input.copyTo(out) }
-                    }
-                    values.clear()
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                } catch (t: Throwable) {
-                    resolver.delete(uri, null, null)
-                    throw t
-                }
-            }
-        } else {
-            val baseDir = when {
-                isVideo -> Environment.DIRECTORY_MOVIES
-                isImage -> Environment.DIRECTORY_PICTURES
-                isAudio -> Environment.DIRECTORY_MUSIC
-                else -> Environment.DIRECTORY_DOWNLOADS
-            }
-            @Suppress("DEPRECATION")
-            val destDir = File(Environment.getExternalStoragePublicDirectory(baseDir), cleanAlbum).apply { mkdirs() }
-            val destFile = uniqueFile(destDir, sourceFile.name)
-            runCatching {
-                sourceFile.copyTo(destFile, overwrite = false)
-                MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf(mime), null)
-            }
-        }
-    }
-
     private fun pauseTask(id: Long) {
         cancelledFlags[id] = true
+        cancelItemNotification(id)
         scope.launch {
             UniDownApp.instance.database.downloadDao().updateStatus(id, DownloadStatus.PAUSED)
         }
@@ -507,6 +542,7 @@ class DownloadService : Service() {
 
     private fun cancelTask(id: Long) {
         cancelledFlags[id] = true
+        cancelItemNotification(id)
         scope.launch {
             val dao = UniDownApp.instance.database.downloadDao()
             val entity = dao.getById(id)
@@ -518,9 +554,14 @@ class DownloadService : Service() {
         }
     }
 
-    private fun updateNotification(title: String, progress: Int) {
+    private fun updateItemNotification(id: Long, title: String, progress: Int) {
         val nm = getSystemService(android.app.NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildNotification(title, progress))
+        nm.notify(NOTIF_ITEM_BASE + (id % 10000).toInt(), buildItemNotification(id, title, progress))
+    }
+
+    private fun cancelItemNotification(id: Long) {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm.cancel(NOTIF_ITEM_BASE + (id % 10000).toInt())
     }
 
     private fun postAlertNotification(title: String, body: String, intent: Intent) {
@@ -537,7 +578,7 @@ class DownloadService : Service() {
         nm.notify(NOTIF_ALERT_ID, n)
     }
 
-    private fun buildNotification(title: String, progress: Int): Notification {
+    private fun buildSummaryNotification(statusText: String): Notification {
         val intent = Intent(this, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_OPEN_TAB, "DOWNLOADS")
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -545,22 +586,62 @@ class DownloadService : Service() {
         val pi = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, UniDownApp.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_unidown_notif)
-            .setContentTitle(title)
-            .setContentText(if (progress >= 0) "$progress%" else getString(R.string.merging_ffmpeg))
-            .setProgress(100, progress.coerceAtLeast(0), progress < 0)
+            .setContentTitle("UNI-Down")
+            .setContentText(statusText)
+            .setGroup(GROUP_DOWNLOADS)
+            .setGroupSummary(true)
             .setOngoing(true)
             .setContentIntent(pi)
             .build()
     }
 
+    private fun buildItemNotification(id: Long, title: String, progress: Int): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_OPEN_TAB, "DOWNLOADS")
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPi = PendingIntent.getActivity(this, id.toInt(), openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        val pauseIntent = Intent(this, DownloadService::class.java).apply {
+            action = ACTION_PAUSE
+            putExtra(EXTRA_DOWNLOAD_ID, id)
+        }
+        val pausePi = PendingIntent.getForegroundService(this, 10000 + id.toInt(), pauseIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        val cancelIntent = Intent(this, DownloadService::class.java).apply {
+            action = ACTION_CANCEL
+            putExtra(EXTRA_DOWNLOAD_ID, id)
+        }
+        val cancelPi = PendingIntent.getForegroundService(this, 20000 + id.toInt(), cancelIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        return NotificationCompat.Builder(this, UniDownApp.CHANNEL_DOWNLOADS)
+            .setSmallIcon(R.drawable.ic_unidown_notif)
+            .setContentTitle(title)
+            .setContentText(if (progress >= 0) "$progress%" else getString(R.string.merging_ffmpeg))
+            .setProgress(100, progress.coerceAtLeast(0), progress < 0)
+            .setGroup(GROUP_DOWNLOADS)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPi)
+            .addAction(0, getString(R.string.pause), pausePi)
+            .addAction(0, getString(R.string.cancel), cancelPi)
+            .build()
+    }
+
     override fun onDestroy() {
+        activeInstance = null
         super.onDestroy()
         scope.cancel()
     }
 
     companion object {
+        @Volatile
+        private var activeInstance: DownloadService? = null
+
         private const val NOTIF_ID = 4102
         private const val NOTIF_ALERT_ID = 4103
+        private const val NOTIF_ITEM_BASE = 5000
+        private const val GROUP_DOWNLOADS = "com.unidown.app.GROUP_DOWNLOADS"
         const val WAITING_WIFI_MSG = "Waiting for Wi-Fi (auto-resumes on Wi-Fi)"
         const val ACTION_START_QUEUE = "com.unidown.app.START_DOWNLOAD"
         const val ACTION_FORCE_START_NO_WIFI = "com.unidown.app.FORCE_START_NO_WIFI"
@@ -607,14 +688,20 @@ class DownloadService : Service() {
             link: MediaLink,
             customTargetDir: File? = null,
             subtitleUrl: String? = null,
-            subtitleLang: String? = null
+            subtitleLang: String? = null,
+            saveToVault: Boolean = false,
+            convertToMp3: Boolean = false,
+            clipStartSec: Double? = null,
+            clipEndSec: Double? = null
         ): Long {
             val prefs = UniDownApp.instance.prefs
             val gson = Gson()
-            val dir = resolveTargetDir(context, prefs.downloadPathMode.value, info.site, link.extension, customTargetDir)
+            val wantMp3 = convertToMp3 || (link.extension.equals("mp3", true) && link.urls.firstOrNull()?.extension?.equals("mp3", true) != true)
+            val finalExt = if (wantMp3) "mp3" else link.extension
+            val dir = resolveTargetDir(context, prefs.downloadPathMode.value, info.site, finalExt, customTargetDir)
             val safeName = sanitizeFileName("${info.title} ${link.quality ?: ""}".trim())
             val groupId = UUID.randomUUID().toString().hashCode()
-            val outFile = File(dir, "$safeName.${link.extension}")
+            val outFile = File(dir, "$safeName.$finalExt")
 
             val entity = DownloadEntity(
                 groupId = groupId,
@@ -623,7 +710,7 @@ class DownloadService : Service() {
                 sourceUrl = info.url,
                 site = info.site,
                 quality = link.quality ?: "Original",
-                extension = link.extension,
+                extension = finalExt,
                 thumbnailUrl = link.thumbnail ?: info.thumbnail,
                 targetDir = dir.absolutePath,
                 outputFilePath = outFile.absolutePath,
@@ -631,7 +718,12 @@ class DownloadService : Service() {
                 commandsJson = link.commands?.let { gson.toJson(it) },
                 totalBytes = link.sizeBytes ?: -1L,
                 subtitleUrl = subtitleUrl,
-                subtitleLang = subtitleLang
+                subtitleLang = subtitleLang,
+                saveToVault = saveToVault,
+                convertToMp3 = wantMp3,
+                artist = info.username.ifBlank { info.site },
+                clipStartSec = clipStartSec,
+                clipEndSec = clipEndSec
             )
             val id = UniDownApp.instance.database.downloadDao().insert(entity)
             scheduleQueue(context)
@@ -662,19 +754,29 @@ class DownloadService : Service() {
         }
 
         fun pauseById(context: Context, id: Long) {
+            val running = activeInstance
+            if (running != null) {
+                running.pauseTask(id)
+                return
+            }
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_PAUSE
                 putExtra(EXTRA_DOWNLOAD_ID, id)
             }
-            context.startService(intent)
+            runCatching { context.startForegroundService(intent) }
         }
 
         fun cancelById(context: Context, id: Long) {
+            val running = activeInstance
+            if (running != null) {
+                running.cancelTask(id)
+                return
+            }
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_CANCEL
                 putExtra(EXTRA_DOWNLOAD_ID, id)
             }
-            context.startService(intent)
+            runCatching { context.startForegroundService(intent) }
         }
 
         fun sanitizeFileName(name: String): String {

@@ -91,6 +91,11 @@
     <string name="ytdlp_updated">yt-dlp updated to %1$s</string>
     <string name="ytdlp_up_to_date">yt-dlp is already up to date (%1$s)</string>
     <string name="quick_download_label">Quick Download (UNI-Down)</string>
+    <string name="share_configure_label">UNI-Down · Configure &amp; Download</string>
+    <string name="save_to_vault_direct">Save to Vault</string>
+    <string name="clip_range_label">Clip Range</string>
+    <string name="clip_start_hint">Start (mm:ss)</string>
+    <string name="clip_end_hint">End (mm:ss)</string>
     <string name="sec_instagram">Instagram Account (Stories &amp; Private)</string>
     <string name="ig_login">Log in to Instagram</string>
     <string name="ig_logout">Log out</string>

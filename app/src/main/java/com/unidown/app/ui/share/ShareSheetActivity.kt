@@ -1,0 +1,262 @@
+package com.unidown.app.ui.share
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.unidown.app.R
+import com.unidown.app.UniDownApp
+import com.unidown.app.data.model.DownloadInfoModel
+import com.unidown.app.engine.downloader.DownloadService
+import com.unidown.app.engine.extractor.MediaExtractorEngine
+import com.unidown.app.ui.common.FormatUtils
+import com.unidown.app.ui.theme.BrandTeal
+import com.unidown.app.ui.theme.ErrorRed
+import com.unidown.app.ui.theme.UniDownTheme
+import kotlinx.coroutines.launch
+
+/**
+ * Floating translucent Share-Sheet overlay (Seal/YTDLnis-style) that lets users pick format,
+ * 1-tap tagged MP3, optional clip range, and Direct-to-Vault without leaving the source app.
+ */
+class ShareSheetActivity : AppCompatActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val raw = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val extractedUrl = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(raw)?.value ?: raw
+        if (extractedUrl.isBlank()) {
+            finish()
+            return
+        }
+
+        val prefs = UniDownApp.instance.prefs
+        setContent {
+            val themeMode by prefs.themeMode.collectAsState()
+            val language by prefs.language.collectAsState()
+            UniDownTheme(themeMode = themeMode, languageCode = language) {
+                ShareOverlaySheet(
+                    targetUrl = extractedUrl,
+                    onClose = { finish() }
+                )
+            }
+        }
+    }
+
+    companion object {
+        fun parseTimestampToSec(raw: String): Double? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split(":")
+            return try {
+                when (parts.size) {
+                    1 -> parts[0].toDouble()
+                    2 -> parts[0].toInt() * 60.0 + parts[1].toDouble()
+                    3 -> parts[0].toInt() * 3600.0 + parts[1].toInt() * 60.0 + parts[2].toDouble()
+                    else -> null
+                }?.takeIf { it >= 0.0 }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShareOverlaySheet(
+    targetUrl: String,
+    onClose: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = UniDownApp.instance.prefs
+    val extractor = remember { MediaExtractorEngine(context.applicationContext) }
+
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<DownloadInfoModel?>(null) }
+    var saveToVault by remember { mutableStateOf(false) }
+    var showClipInputs by remember { mutableStateOf(false) }
+    var clipStartText by remember { mutableStateOf("") }
+    var clipEndText by remember { mutableStateOf("") }
+
+    LaunchedEffect(targetUrl) {
+        isLoading = true
+        val res = extractor.extract(targetUrl, prefs.customExtractorUrl.value)
+        isLoading = false
+        res.onSuccess { info = it }.onFailure { errorMsg = it.message ?: context.getString(R.string.no_links_found) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 6.dp)
+        ) {
+            if (isLoading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = BrandTeal)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.extracting), style = MaterialTheme.typography.titleMedium)
+                }
+            } else if (errorMsg != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ErrorRed)
+                    Spacer(Modifier.width(10.dp))
+                    Text(errorMsg.orEmpty(), color = ErrorRed, style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                info?.let { model ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!model.thumbnail.isNullOrBlank()) {
+                            AsyncImage(
+                                model = model.thumbnail,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(model.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(model.site, style = MaterialTheme.typography.labelMedium, color = BrandTeal)
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = saveToVault,
+                            onClick = { saveToVault = !saveToVault },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(stringResource(R.string.save_to_vault_direct)) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                        )
+                        FilterChip(
+                            selected = showClipInputs,
+                            onClick = { showClipInputs = !showClipInputs },
+                            leadingIcon = { Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(stringResource(R.string.clip_range_label)) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                        )
+                    }
+
+                    if (showClipInputs) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = clipStartText,
+                                onValueChange = { clipStartText = it },
+                                placeholder = { Text(stringResource(R.string.clip_start_hint)) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = clipEndText,
+                                onValueChange = { clipEndText = it },
+                                placeholder = { Text(stringResource(R.string.clip_end_hint)) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.heightIn(max = 320.dp)
+                    ) {
+                        val preferredLink = DownloadService.selectPreferredLink(model.links, prefs.preferredQuality.value)
+                        items(model.links) { link ->
+                            val isPreferred = link == preferredLink
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                border = if (isPreferred) BorderStroke(1.5.dp, BrandTeal) else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        val sSec = if (showClipInputs) ShareSheetActivity.parseTimestampToSec(clipStartText) else null
+                                        val eSec = if (showClipInputs) ShareSheetActivity.parseTimestampToSec(clipEndText) else null
+                                        scope.launch {
+                                            DownloadService.enqueue(
+                                                context = context.applicationContext,
+                                                info = model,
+                                                link = link,
+                                                saveToVault = saveToVault,
+                                                clipStartSec = sSec,
+                                                clipEndSec = eSec
+                                            )
+                                            Toast.makeText(context.applicationContext, R.string.link_added, Toast.LENGTH_SHORT).show()
+                                            onClose()
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(shape = RoundedCornerShape(8.dp), color = BrandTeal) {
+                                        Text(
+                                            text = link.extension.uppercase(),
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(link.quality ?: "Original", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        link.sizeBytes?.let { sz ->
+                                            Text(FormatUtils.formatBytes(sz), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Icon(Icons.Rounded.Download, contentDescription = null, tint = BrandTeal)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}

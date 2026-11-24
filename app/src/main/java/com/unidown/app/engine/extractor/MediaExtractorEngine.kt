@@ -465,7 +465,25 @@ class MediaExtractorEngine(
             if (links.size >= 10) break
         }
 
-        // Add top audio-only downloads (M4A / MP3-compatible / WEBM)
+        // Add top audio-only downloads (1-tap Tagged MP3 + native M4A/WEBM)
+        bestAudio?.url?.let { bestAudioUrl ->
+            val srcExt = bestAudio.ext?.lowercase()?.ifBlank { "m4a" } ?: "m4a"
+            links.add(
+                MediaLink(
+                    quality = "Audio MP3 (320 kbps · Cover + Tags)",
+                    extension = "mp3",
+                    sizeBytes = formatSize(bestAudio),
+                    thumbnail = info.thumbnail,
+                    urls = listOf(
+                        MediaUrl(
+                            url = bestAudioUrl,
+                            extension = srcExt,
+                            request = buildHeaders(bestAudio.httpHeaders, info.httpHeaders)
+                        )
+                    )
+                )
+            )
+        }
         audioFormats
             .distinctBy { it.ext?.lowercase() }
             .take(2)

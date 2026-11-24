@@ -212,7 +212,12 @@ class ChunkedDownloader(
                 val lines = slices.indices.joinToString("\n") { i ->
                     "${slices[i].first}:${sliceOffsets.get(i)}:${slices[i].third}"
                 }
-                stateFile.writeText(lines)
+                val tmp = File("${stateFile.absolutePath}.tmp")
+                tmp.writeText(lines)
+                if (!tmp.renameTo(stateFile)) {
+                    stateFile.writeText(lines)
+                    tmp.delete()
+                }
             }
         }
 

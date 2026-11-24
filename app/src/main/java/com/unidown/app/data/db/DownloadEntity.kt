@@ -37,5 +37,10 @@ data class DownloadEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val priorityOrder: Long = System.currentTimeMillis(),
     val subtitleUrl: String? = null,
-    val subtitleLang: String? = null
+    val subtitleLang: String? = null,
+    val saveToVault: Boolean = false,
+    val convertToMp3: Boolean = false,
+    val artist: String? = null,
+    val clipStartSec: Double? = null,
+    val clipEndSec: Double? = null
 )

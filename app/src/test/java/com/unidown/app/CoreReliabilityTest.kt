@@ -63,4 +63,13 @@ class CoreReliabilityTest {
         assertTrue(cmd.contains("\"/tmp/a.m4a\""))
         assertTrue(outPath.endsWith(".mp4"))
     }
+
+    @Test
+    fun shareSheet_parseTimestampToSecHandlesSecondsMinutesHours() {
+        assertEquals(45.0, com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec("45")!!, 0.001)
+        assertEquals(95.0, com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec("1:35")!!, 0.001)
+        assertEquals(3665.5, com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec("1:01:05.5")!!, 0.001)
+        assertNull(com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(""))
+        assertNull(com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec("abc"))
+    }
 }
