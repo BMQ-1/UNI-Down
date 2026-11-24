@@ -15,7 +15,8 @@ class QuickDownloadActivity : Activity() {
         super.onCreate(savedInstanceState)
         val raw = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
         val extractedUrl = raw?.let {
-            Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(it)?.value ?: it
+            val found = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(it)?.value ?: it
+            com.unidown.app.engine.extractor.UrlSanitizer.cleanUrl(found)
         }
         if (!extractedUrl.isNullOrBlank()) {
             DownloadService.enqueueQuickUrl(applicationContext, extractedUrl)

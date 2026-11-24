@@ -64,6 +64,10 @@ class MediaPlayerActivity : AppCompatActivity() {
         SecurityPrivacyHelper.applySecureFlag(this, UniDownApp.instance.prefs.screenPrivacyEnabled.value)
         val filePath = intent.getStringExtra("file_path") ?: run { finish(); return }
         val file = File(filePath)
+        if (!file.exists()) {
+            finish()
+            return
+        }
         val isAudioOnly = file.extension.lowercase() in FileManagerRepository.AUDIO_EXTS
         isAudioOnlyFile = isAudioOnly
 
@@ -107,6 +111,13 @@ class MediaPlayerActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        activeController?.pause()
+        activeController?.release()
+        activeController = null
+        super.onDestroy()
     }
 
     override fun onUserLeaveHint() {

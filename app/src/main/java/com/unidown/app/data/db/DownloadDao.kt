@@ -18,6 +18,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE status IN ('QUEUED', 'DOWNLOADING', 'MERGING')")
     suspend fun getActive(): List<DownloadEntity>
 
+    @Query("SELECT * FROM downloads WHERE status = 'PAUSED'")
+    suspend fun getPaused(): List<DownloadEntity>
+
     @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY priorityOrder DESC, createdAt ASC LIMIT 1")
     suspend fun getNextQueued(): DownloadEntity?
 

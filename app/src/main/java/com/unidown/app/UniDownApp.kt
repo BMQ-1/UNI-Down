@@ -37,6 +37,7 @@ class UniDownApp : Application() {
             runCatching { FileManagerRepository(this@UniDownApp).purgeExpiredTrash(maxAgeDays = 30) }
         }
         YtDlpManager.initInBackground(this)
+        com.unidown.app.engine.extractor.YtDlpUpdateWorker.syncSchedule(this, prefs.autoUpdateYtDlp.value)
     }
 
     private fun createNotificationChannels() {

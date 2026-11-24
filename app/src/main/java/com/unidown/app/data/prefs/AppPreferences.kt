@@ -137,6 +137,18 @@ class AppPreferences(context: Context) {
     private val _preferredVideoCodec = MutableStateFlow(sp.getString("preferred_video_codec", "COMPAT") ?: "COMPAT")
     val preferredVideoCodec: StateFlow<String> = _preferredVideoCodec.asStateFlow()
 
+    private val _customSafTreeUri = MutableStateFlow(sp.getString("custom_saf_tree_uri", "") ?: "")
+    val customSafTreeUri: StateFlow<String> = _customSafTreeUri.asStateFlow()
+
+    private val _speedLimitKbps = MutableStateFlow(sp.getInt("speed_limit_kbps", 0))
+    val speedLimitKbps: StateFlow<Int> = _speedLimitKbps.asStateFlow()
+
+    private val _filenameTemplate = MutableStateFlow(sp.getString("filename_template", "{title} ({quality})") ?: "{title} ({quality})")
+    val filenameTemplate: StateFlow<String> = _filenameTemplate.asStateFlow()
+
+    private val _autoUpdateYtDlp = MutableStateFlow(sp.getBoolean("auto_update_ytdlp", false))
+    val autoUpdateYtDlp: StateFlow<Boolean> = _autoUpdateYtDlp.asStateFlow()
+
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
@@ -313,6 +325,28 @@ class AppPreferences(context: Context) {
     fun setPreferredVideoCodec(codec: String) {
         sp.edit().putString("preferred_video_codec", codec).apply()
         _preferredVideoCodec.value = codec
+    }
+
+    fun setCustomSafTreeUri(uri: String) {
+        sp.edit().putString("custom_saf_tree_uri", uri).apply()
+        _customSafTreeUri.value = uri
+    }
+
+    fun setSpeedLimitKbps(kbps: Int) {
+        val clean = kbps.coerceAtLeast(0)
+        sp.edit().putInt("speed_limit_kbps", clean).apply()
+        _speedLimitKbps.value = clean
+    }
+
+    fun setFilenameTemplate(template: String) {
+        val clean = template.trim().ifBlank { "{title} ({quality})" }
+        sp.edit().putString("filename_template", clean).apply()
+        _filenameTemplate.value = clean
+    }
+
+    fun setAutoUpdateYtDlp(enabled: Boolean) {
+        sp.edit().putBoolean("auto_update_ytdlp", enabled).apply()
+        _autoUpdateYtDlp.value = enabled
     }
 
     fun addSearchHistory(url: String) {

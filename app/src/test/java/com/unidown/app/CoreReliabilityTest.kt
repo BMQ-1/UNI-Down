@@ -89,4 +89,29 @@ class CoreReliabilityTest {
         )
         assertEquals(listOf(0.0 to 10.0, 30.0 to 50.0, 60.0 to 90.0), keeps)
     }
+
+    @Test
+    fun urlSanitizer_stripsTrackingButKeepsMediaParams() {
+        val yt = com.unidown.app.engine.extractor.UrlSanitizer.cleanUrl(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc123&utm_source=share&t=42"
+        )
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42", yt)
+
+        val ig = com.unidown.app.engine.extractor.UrlSanitizer.cleanUrl(
+            "https://www.instagram.com/reel/CxYz1234567/?igsh=xyz999"
+        )
+        assertEquals("https://www.instagram.com/reel/CxYz1234567/", ig)
+    }
+
+    @Test
+    fun downloadService_formatFileNameRendersTemplates() {
+        val name = DownloadService.formatFileName(
+            template = "{title} [{uploader}] ({quality})",
+            title = "Demo Video",
+            uploader = "Alice",
+            quality = "1080p",
+            site = "YouTube"
+        )
+        assertEquals("Demo Video [Alice] (1080p)", name)
+    }
 }

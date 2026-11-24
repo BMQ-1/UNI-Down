@@ -84,6 +84,23 @@ fun SettingsScreen() {
     val searchHistoryEnabled by prefs.searchHistoryEnabled.collectAsState()
     val sponsorBlockEnabled by prefs.sponsorBlockEnabled.collectAsState()
     val preferredVideoCodec by prefs.preferredVideoCodec.collectAsState()
+    val customSafTreeUri by prefs.customSafTreeUri.collectAsState()
+    val speedLimitKbps by prefs.speedLimitKbps.collectAsState()
+    val filenameTemplate by prefs.filenameTemplate.collectAsState()
+    val autoUpdateYtDlp by prefs.autoUpdateYtDlp.collectAsState()
+
+    val safTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            prefs.setCustomSafTreeUri(uri.toString())
+            Toast.makeText(context, "Custom download folder linked", Toast.LENGTH_SHORT).show()
+        }
+    }
     val publicFolderName by prefs.publicFolderName.collectAsState()
     val wifiOnlyDownloads by prefs.wifiOnlyDownloads.collectAsState()
     val hideExtensions by prefs.hideExtensions.collectAsState()
@@ -373,6 +390,63 @@ fun SettingsScreen() {
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
                         )
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Bandwidth Speed Limit", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val speedOpts = listOf(0 to "Unlimited", 1024 to "1 MB/s", 2048 to "2 MB/s", 5120 to "5 MB/s")
+                    items(speedOpts) { (kbps, label) ->
+                        FilterChip(
+                            selected = speedLimitKbps == kbps,
+                            onClick = { prefs.setSpeedLimitKbps(kbps) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Filename Template", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val templates = listOf(
+                        "{title} ({quality})" to "Title (Quality)",
+                        "{title} [{uploader}] ({quality})" to "Title [Uploader]",
+                        "{title}" to "Title Only"
+                    )
+                    items(templates) { (tpl, label) ->
+                        FilterChip(
+                            selected = filenameTemplate == tpl,
+                            onClick = { prefs.setFilenameTemplate(tpl) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { safTreePicker.launch(null) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (customSafTreeUri.isBlank()) "Pick Public / SD Folder" else "Custom Folder Linked", maxLines = 1)
+                    }
+                    if (customSafTreeUri.isNotBlank()) {
+                        TextButton(onClick = { prefs.setCustomSafTreeUri("") }) {
+                            Text("Reset", color = ErrorRed)
+                        }
+                    }
+                }
+                SwitchRow(Icons.Rounded.Update, "Weekly Auto-Update yt-dlp (Wi-Fi)", autoUpdateYtDlp) {
+                    prefs.setAutoUpdateYtDlp(it)
+                    com.unidown.app.engine.extractor.YtDlpUpdateWorker.syncSchedule(context, it)
                 }
             }
         }

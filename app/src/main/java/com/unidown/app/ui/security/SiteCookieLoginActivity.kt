@@ -224,6 +224,10 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                         ): WebResourceResponse? {
                                             val reqUrl = request?.url?.toString()
                                             if (!reqUrl.isNullOrBlank()) {
+                                                val host = request.url?.host?.lowercase().orEmpty()
+                                                if (AD_BLOCK_HOSTS.any { host == it || host.endsWith(".$it") }) {
+                                                    return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                                                }
                                                 val ext = detectStreamExtension(reqUrl)
                                                 if (ext != null) {
                                                     val ref = currentUrl
@@ -281,7 +285,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                                 val title = android.net.Uri.parse(stream.url).lastPathSegment
                                                     ?.substringBeforeLast('.')?.ifBlank { null }
                                                     ?: cookieStore.normalizeDomain(stream.referer)
-                                                val outExt = if (stream.ext == "m3u8") "mp4" else stream.ext
+                                                val outExt = if (stream.ext == "m3u8" || stream.ext == "mpd") "mp4" else stream.ext
                                                 val info = DownloadInfoModel(
                                                     title = title,
                                                     site = cookieStore.normalizeDomain(stream.referer),
@@ -345,6 +349,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         return when {
             clean.endsWith(".m3u8") || url.contains(".m3u8", ignoreCase = true) -> "m3u8"
+            clean.endsWith(".mpd") || url.contains(".mpd", ignoreCase = true) -> "mpd"
             clean.endsWith(".mp4") -> "mp4"
             clean.endsWith(".webm") -> "webm"
             clean.endsWith(".mp3") -> "mp3"
@@ -398,5 +403,10 @@ class SiteCookieLoginActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_START_URL = "start_url"
+        private val AD_BLOCK_HOSTS = setOf(
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+            "adservice.google.com", "taboola.com", "outbrain.com",
+            "popads.net", "adnxs.com", "rubiconproject.com", "pubmatic.com"
+        )
     }
 }

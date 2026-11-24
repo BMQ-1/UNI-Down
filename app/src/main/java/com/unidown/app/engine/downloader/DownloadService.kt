@@ -388,7 +388,13 @@ class DownloadService : Service() {
             val wantMp3 = convertToMp3 || (link.extension.equals("mp3", true) && link.urls.firstOrNull()?.extension?.equals("mp3", true) != true)
             val finalExt = if (wantMp3) "mp3" else link.extension
             val dir = resolveTargetDir(context, prefs.downloadPathMode.value, info.site, finalExt, customTargetDir)
-            val safeName = sanitizeFileName("${info.title} ${link.quality ?: ""}".trim())
+            val safeName = formatFileName(
+                template = prefs.filenameTemplate.value,
+                title = info.title,
+                uploader = info.username,
+                quality = link.quality ?: "",
+                site = info.site
+            )
             val groupId = UUID.randomUUID().toString().hashCode()
             val outFile = File(dir, "$safeName.$finalExt")
 
@@ -473,6 +479,38 @@ class DownloadService : Service() {
                 .trim()
                 .ifBlank { "unidown_${System.currentTimeMillis()}" }
                 .take(100)
+        }
+
+        fun formatFileName(
+            template: String,
+            title: String,
+            uploader: String,
+            quality: String,
+            site: String
+        ): String {
+            val rendered = template
+                .replace("{title}", title.ifBlank { "Media" })
+                .replace("{uploader}", uploader.ifBlank { site })
+                .replace("{quality}", quality)
+                .replace("{site}", site)
+                .replace(Regex("\\(\\s*\\)|\\[\\s*]"), "")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+            return sanitizeFileName(rendered)
+        }
+
+        fun pauseAll(context: Context) {
+            activeInstance?.let { svc ->
+                svc.activeJobs.keys.forEach { svc.pauseTask(it) }
+            }
+        }
+
+        suspend fun resumeAllPaused(context: Context) {
+            val dao = UniDownApp.instance.database.downloadDao()
+            val paused = dao.getPaused()
+            if (paused.isEmpty()) return
+            paused.forEach { dao.updateStatus(it.id, DownloadStatus.QUEUED, null) }
+            scheduleQueue(context)
         }
 
         fun selectPreferredLink(links: List<MediaLink>, preferredQuality: String): MediaLink? {

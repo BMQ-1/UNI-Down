@@ -124,7 +124,7 @@ fun SearchScreen(
 
     fun triggerSearch(rawTarget: String) {
         val urlMatch = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(rawTarget)?.value
-        val cleaned = urlMatch ?: rawTarget.trim()
+        val cleaned = urlMatch?.let { com.unidown.app.engine.extractor.UrlSanitizer.cleanUrl(it) } ?: rawTarget.trim()
         if (cleaned.isBlank() || isLoading) return
         if (cleaned != query) query = cleaned
         clipboardBannerUrl = null
@@ -477,6 +477,23 @@ fun SearchScreen(
                                 Icon(Icons.Rounded.Cookie, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.sign_in_cookie_picker), color = Color.White)
+                            }
+                        } else if (query.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        isLoading = true
+                                        YtDlpManager.update(context.applicationContext)
+                                        isLoading = false
+                                        triggerSearch(query)
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Update yt-dlp & Retry", color = BrandTeal)
                             }
                         }
                     }

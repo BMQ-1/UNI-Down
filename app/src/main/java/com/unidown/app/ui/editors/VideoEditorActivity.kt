@@ -43,6 +43,11 @@ class VideoEditorActivity : AppCompatActivity() {
         SecurityPrivacyHelper.applySecureFlag(this, UniDownApp.instance.prefs.screenPrivacyEnabled.value)
         val path = intent.getStringExtra("file_path") ?: run { finish(); return }
         val file = File(path)
+        if (!file.exists()) {
+            Toast.makeText(this, "File not found", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
 
         setContent {
             val themeMode by UniDownApp.instance.prefs.themeMode.collectAsState()

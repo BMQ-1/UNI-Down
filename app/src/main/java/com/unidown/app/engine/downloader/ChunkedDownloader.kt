@@ -45,6 +45,7 @@ class ChunkedDownloader(
         destFile: File,
         isCancelled: () -> Boolean,
         parallelChunks: Int = DEFAULT_PARALLEL_CHUNKS,
+        maxSpeedKbps: Int = 0,
         onProgress: suspend (downloaded: Long, total: Long, speedBps: Long, etaMs: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
@@ -60,9 +61,9 @@ class ChunkedDownloader(
             }
 
             if (!supportsRanges || totalLength <= MIN_CHUNK_SIZE * 2) {
-                downloadSequential(url, headers, destFile, totalLength, isCancelled, onProgress)
+                downloadSequential(url, headers, destFile, totalLength, maxSpeedKbps, isCancelled, onProgress)
             } else {
-                downloadParallel(url, headers, destFile, totalLength, parallelChunks.coerceIn(2, 8), isCancelled, onProgress)
+                downloadParallel(url, headers, destFile, totalLength, parallelChunks.coerceIn(2, 8), maxSpeedKbps, isCancelled, onProgress)
             }
             if (isCancelled()) {
                 Result.failure(InterruptedException("Cancelled"))
@@ -118,6 +119,7 @@ class ChunkedDownloader(
         headers: Map<String, String>,
         destFile: File,
         knownTotal: Long,
+        maxSpeedKbps: Int,
         isCancelled: () -> Boolean,
         onProgress: suspend (Long, Long, Long, Long) -> Unit
     ) {
@@ -142,6 +144,8 @@ class ChunkedDownloader(
                 val buffer = ByteArray(128 * 1024)
                 var lastReportTime = System.currentTimeMillis()
                 var lastReportBytes = downloaded
+                var windowStart = System.currentTimeMillis()
+                var windowBytes = 0L
 
                 body.byteStream().use { input ->
                     while (!isCancelled()) {
@@ -149,6 +153,19 @@ class ChunkedDownloader(
                         if (read == -1) break
                         raf.write(buffer, 0, read)
                         downloaded += read
+                        if (maxSpeedKbps > 0) {
+                            windowBytes += read
+                            val maxBps = maxSpeedKbps * 1024L
+                            val elapsedMs = (System.currentTimeMillis() - windowStart).coerceAtLeast(1L)
+                            val expectedMs = (windowBytes * 1000L) / maxBps
+                            if (expectedMs > elapsedMs) {
+                                delay((expectedMs - elapsedMs).coerceAtMost(500L))
+                            }
+                            if (elapsedMs >= 1000L) {
+                                windowStart = System.currentTimeMillis()
+                                windowBytes = 0L
+                            }
+                        }
                         val now = System.currentTimeMillis()
                         if (now - lastReportTime >= 400) {
                             val dt = (now - lastReportTime).coerceAtLeast(1)
@@ -171,6 +188,7 @@ class ChunkedDownloader(
         destFile: File,
         totalBytes: Long,
         chunkCount: Int,
+        maxSpeedKbps: Int,
         isCancelled: () -> Boolean,
         onProgress: suspend (Long, Long, Long, Long) -> Unit
     ) = coroutineScope {
@@ -239,10 +257,11 @@ class ChunkedDownloader(
             }
         }
 
+        val perSliceKbps = if (maxSpeedKbps > 0) (maxSpeedKbps / slices.size.coerceAtLeast(1)).coerceAtLeast(32) else 0
         val tasks = slices.mapIndexed { idx, (_, offset, end) ->
             async(Dispatchers.IO) {
                 if (offset <= end) {
-                    downloadSliceWithRetry(url, headers, destFile, offset, end, idx, sliceOffsets, totalDownloaded, isCancelled)
+                    downloadSliceWithRetry(url, headers, destFile, offset, end, idx, sliceOffsets, totalDownloaded, perSliceKbps, isCancelled)
                 }
             }
         }
@@ -265,6 +284,7 @@ class ChunkedDownloader(
         sliceIndex: Int,
         sliceOffsets: java.util.concurrent.atomic.AtomicLongArray,
         counter: AtomicLong,
+        perSliceKbps: Int,
         isCancelled: () -> Boolean
     ) {
         var attempt = 0
@@ -284,6 +304,8 @@ class ChunkedDownloader(
                     RandomAccessFile(destFile, "rw").use { raf ->
                         raf.seek(offset)
                         val buffer = ByteArray(64 * 1024)
+                        var winStart = System.currentTimeMillis()
+                        var winBytes = 0L
                         body.byteStream().use { input ->
                             while (!isCancelled()) {
                                 val read = input.read(buffer)
@@ -292,6 +314,19 @@ class ChunkedDownloader(
                                 offset += read
                                 sliceOffsets.set(sliceIndex, offset)
                                 counter.addAndGet(read.toLong())
+                                if (perSliceKbps > 0) {
+                                    winBytes += read
+                                    val maxBps = perSliceKbps * 1024L
+                                    val elapsedMs = (System.currentTimeMillis() - winStart).coerceAtLeast(1L)
+                                    val expectedMs = (winBytes * 1000L) / maxBps
+                                    if (expectedMs > elapsedMs) {
+                                        delay((expectedMs - elapsedMs).coerceAtMost(500L))
+                                    }
+                                    if (elapsedMs >= 1000L) {
+                                        winStart = System.currentTimeMillis()
+                                        winBytes = 0L
+                                    }
+                                }
                             }
                         }
                     }

@@ -93,6 +93,13 @@ class DownloadTaskRunner(
                 )
                 res.getOrThrow()
                 finishSuccess(id, mp4File, onStatusUpdate)
+            } else if (urls.size == 1 && (urls[0].url.contains(".mpd", ignoreCase = true) || urls[0].extension.equals("mpd", true))) {
+                val mp4File = if (finalFile.extension.equals("mp4", true)) finalFile else DownloadService.uniqueFile(targetDir, DownloadService.sanitizeFileName("${entity.fileName}.mp4"))
+                val mpdHeaders = enrichWithCookies(urls[0].url, entity.sourceUrl, urls[0].request?.headers.orEmpty())
+                dao.updateStatus(id, DownloadStatus.MERGING)
+                onStatusUpdate("Remuxing ${entity.title}…", -1)
+                FFmpegMuxer.downloadHlsToMp4(urls[0].url, mpdHeaders, mp4File.absolutePath).getOrThrow()
+                finishSuccess(id, mp4File, onStatusUpdate)
             } else if (urls.size <= 1) {
                 val u = urls.firstOrNull() ?: throw IllegalStateException("No download URL")
                 val reqHeaders = enrichWithCookies(u.url, entity.sourceUrl, u.request?.headers.orEmpty())
@@ -106,7 +113,8 @@ class DownloadTaskRunner(
                     headers = reqHeaders,
                     destFile = rawDest,
                     isCancelled = isCancelled,
-                    parallelChunks = parallelCount
+                    parallelChunks = parallelCount,
+                    maxSpeedKbps = prefs.speedLimitKbps.value
                 ) { downloaded, total, speed, eta ->
                     dao.updateProgress(id, downloaded, total, speed, eta)
                     val pct = if (total > 0) ((downloaded * 100) / total).toInt() else -1
@@ -132,7 +140,8 @@ class DownloadTaskRunner(
                                 headers = reqHeaders,
                                 destFile = partFile,
                                 isCancelled = isCancelled,
-                                parallelChunks = parallelCount
+                                parallelChunks = parallelCount,
+                                maxSpeedKbps = prefs.speedLimitKbps.value
                             ) { downloaded, total, speed, eta ->
                                 partDownloaded.set(idx, downloaded)
                                 if (total > 0) partTotals.set(idx, total)
@@ -307,7 +316,10 @@ class DownloadTaskRunner(
             dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
         } else {
             dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
-            if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
+            val safTree = prefs.customSafTreeUri.value
+            if (safTree.isNotBlank() && !prefs.hideFromGallery.value) {
+                PublicMediaExporter.exportToSafTree(context.applicationContext, finalOutput, safTree)
+            } else if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
                 PublicMediaExporter.exportToDevice(context.applicationContext, finalOutput, prefs.publicFolderName.value)
             }
         }

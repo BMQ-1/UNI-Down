@@ -82,6 +82,16 @@ fun DownloadsScreen() {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
+            if (allDownloads.any { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }) {
+                IconButton(onClick = { DownloadService.pauseAll(context) }) {
+                    Icon(Icons.Rounded.PauseCircleOutline, contentDescription = "Pause all")
+                }
+            }
+            if (allDownloads.any { it.status == DownloadStatus.PAUSED }) {
+                IconButton(onClick = { scope.launch { DownloadService.resumeAllPaused(context) } }) {
+                    Icon(Icons.Rounded.PlayCircleOutline, contentDescription = "Resume all")
+                }
+            }
             if (allDownloads.any { it.status == DownloadStatus.COMPLETED }) {
                 IconButton(onClick = { scope.launch { dao.deleteCompleted() } }) {
                     Icon(Icons.Rounded.ClearAll, contentDescription = "Clear completed")

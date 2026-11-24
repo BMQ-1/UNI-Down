@@ -3,8 +3,10 @@ package com.unidown.app.engine.files
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import java.io.File
@@ -81,6 +83,25 @@ object PublicMediaExporter {
                 MediaScannerConnection.scanFile(context, arrayOf(candidate.absolutePath), arrayOf(mime), null)
                 "$baseDir/$cleanAlbum"
             }
+        }
+    }
+
+    fun exportToSafTree(context: Context, sourceFile: File, treeUriString: String): Result<String> {
+        if (!sourceFile.exists() || sourceFile.length() <= 0L) {
+            return Result.failure(IllegalStateException("Source file is missing"))
+        }
+        return runCatching {
+            val treeUri = Uri.parse(treeUriString)
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val ext = sourceFile.extension.lowercase()
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+            val createdUri = DocumentsContract.createDocument(context.contentResolver, parentDocUri, mime, sourceFile.name)
+                ?: throw IllegalStateException("Could not create document in selected folder")
+            context.contentResolver.openOutputStream(createdUri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Unable to open SAF output stream")
+            createdUri.toString()
         }
     }
 }
