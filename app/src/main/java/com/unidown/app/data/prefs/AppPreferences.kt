@@ -44,7 +44,7 @@ class AppPreferences(context: Context) {
     )
     val downloadPathMode: StateFlow<DownloadPathMode> = _downloadPathMode.asStateFlow()
 
-    private val _autoSaveGallery = MutableStateFlow(sp.getBoolean("auto_save_to_gallery", true))
+    private val _autoSaveGallery = MutableStateFlow(sp.getBoolean("auto_save_to_gallery", false))
     val autoSaveGallery: StateFlow<Boolean> = _autoSaveGallery.asStateFlow()
 
     private val _parallelConnections = MutableStateFlow(sp.getInt("parallel_connections", 6).coerceIn(2, 8))
@@ -130,6 +130,12 @@ class AppPreferences(context: Context) {
 
     private val _searchHistoryEnabled = MutableStateFlow(sp.getBoolean("search_history_enabled", true))
     val searchHistoryEnabled: StateFlow<Boolean> = _searchHistoryEnabled.asStateFlow()
+
+    private val _sponsorBlockEnabled = MutableStateFlow(sp.getBoolean("sponsorblock_enabled", false))
+    val sponsorBlockEnabled: StateFlow<Boolean> = _sponsorBlockEnabled.asStateFlow()
+
+    private val _preferredVideoCodec = MutableStateFlow(sp.getString("preferred_video_codec", "COMPAT") ?: "COMPAT")
+    val preferredVideoCodec: StateFlow<String> = _preferredVideoCodec.asStateFlow()
 
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
@@ -297,6 +303,16 @@ class AppPreferences(context: Context) {
     fun setSearchHistoryEnabled(enabled: Boolean) {
         sp.edit().putBoolean("search_history_enabled", enabled).apply()
         _searchHistoryEnabled.value = enabled
+    }
+
+    fun setSponsorBlockEnabled(enabled: Boolean) {
+        sp.edit().putBoolean("sponsorblock_enabled", enabled).apply()
+        _sponsorBlockEnabled.value = enabled
+    }
+
+    fun setPreferredVideoCodec(codec: String) {
+        sp.edit().putString("preferred_video_codec", codec).apply()
+        _preferredVideoCodec.value = codec
     }
 
     fun addSearchHistory(url: String) {

@@ -44,53 +44,17 @@ class WifiResumeWorker(
         if (startedService) return Result.success()
 
         setForeground(createForegroundInfo("Resuming Wi-Fi downloads…", -1))
-        val downloader = ChunkedDownloader()
-        val hlsDownloader = HlsParallelDownloader()
-        val gson = Gson()
-        val prefs = UniDownApp.instance.prefs
+        val runner = DownloadTaskRunner(applicationContext)
 
-        while (true) {
+        while (!isStopped) {
             val next = dao.getNextQueued() ?: break
-            runCatching {
-                dao.updateStatus(next.id, DownloadStatus.DOWNLOADING)
-                val urls: List<MediaUrl> = gson.fromJson(next.urlsJson, object : TypeToken<List<MediaUrl>>() {}.type)
-                val targetDir = File(next.targetDir).apply { mkdirs() }
-                val outFile = File(next.outputFilePath)
-                val u = urls.firstOrNull() ?: throw IllegalStateException("No URL")
-                val cookie = SiteCookieStore(applicationContext).getCookieHeaderForUrl(u.url)
-                    ?: SiteCookieStore(applicationContext).getCookieHeaderForUrl(next.sourceUrl)
-                val headers = u.request?.headers.orEmpty().let { h ->
-                    if (!cookie.isNullOrBlank() && h.keys.none { it.equals("Cookie", true) }) h + ("Cookie" to cookie) else h
+            runner.runTask(
+                id = next.id,
+                isCancelled = { isStopped },
+                onStatusUpdate = { title, pct ->
+                    setForegroundAsync(createForegroundInfo(title, pct))
                 }
-                if (urls.size == 1 && (u.url.contains(".m3u8", true) || next.extension.equals("m3u8", true))) {
-                    val tmpDir = File(applicationContext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "tmp_hls_${next.groupId}")
-                    hlsDownloader.downloadHls(
-                        m3u8Url = u.url,
-                        headers = headers,
-                        tempDir = tmpDir,
-                        outputMp4 = outFile,
-                        concurrency = prefs.parallelConnections.value,
-                        isCancelled = { isStopped },
-                        onProgress = { d, t, s, e -> dao.updateProgress(next.id, d, t, s, e) },
-                        onMerging = { dao.updateStatus(next.id, DownloadStatus.MERGING) }
-                    ).getOrThrow()
-                } else {
-                    downloader.downloadFile(
-                        url = u.url,
-                        headers = headers,
-                        destFile = outFile,
-                        isCancelled = { isStopped },
-                        parallelChunks = prefs.parallelConnections.value
-                    ) { d, t, s, e -> dao.updateProgress(next.id, d, t, s, e) }.getOrThrow()
-                }
-                if (prefs.stripExifEnabled.value) SecurityPrivacyHelper.stripJpegMetadata(outFile)
-                dao.markCompleted(next.id, DownloadStatus.COMPLETED, outFile.absolutePath, outFile.length())
-                if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
-                    PublicMediaExporter.exportToDevice(applicationContext, outFile, prefs.publicFolderName.value)
-                }
-            }.onFailure { err ->
-                dao.updateStatus(next.id, DownloadStatus.FAILED, err.message ?: "Download failed")
-            }
+            )
         }
         return Result.success()
     }

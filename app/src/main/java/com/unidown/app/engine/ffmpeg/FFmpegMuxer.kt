@@ -171,6 +171,39 @@ object FFmpegMuxer {
     }
 
     /**
+     * Cuts out unwanted segments (e.g., SponsorBlock) by keeping [keepRanges] and concatenating them.
+     */
+    suspend fun keepOnlyRanges(
+        inputPath: String,
+        outputPath: String,
+        keepRanges: List<Pair<Double, Double>>,
+        tempDir: File
+    ): Result<File> = withContext(Dispatchers.IO) {
+        if (keepRanges.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No keep ranges"))
+        tempDir.mkdirs()
+        val out = File(outputPath)
+        out.parentFile?.mkdirs()
+        val ext = File(inputPath).extension.ifBlank { "mp4" }
+        val partFiles = mutableListOf<File>()
+        try {
+            keepRanges.forEachIndexed { idx, (s, e) ->
+                val part = File(tempDir, "keep_${idx}.$ext")
+                val res = trimMedia(inputPath, part.absolutePath, s, e)
+                if (res.isSuccess && part.exists() && part.length() > 0L) {
+                    partFiles.add(part)
+                }
+            }
+            if (partFiles.isEmpty()) return@withContext Result.failure(IllegalStateException("Failed to slice segments"))
+            val listFile = File(tempDir, "concat.txt")
+            listFile.writeText(partFiles.joinToString("\n") { "file '${safeArg(it.absolutePath)}'" })
+            val cmd = "-y -f concat -safe 0 -i \"${safeArg(listFile.absolutePath)}\" -c copy \"${safeArg(outputPath)}\""
+            runCommand(cmd).map { out }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    /**
      * Converts audio to 320 kbps MP3 (or tags M4A/MP3) with embedded title, artist, and optional JPEG/PNG cover art.
      */
     suspend fun convertAndTagAudio(
@@ -192,13 +225,13 @@ object FFmpegMuxer {
         }
         val cmd = if (transcodeToMp3) {
             if (hasCover) {
-                "-y -i \"${safeArg(inputPath)}\" -i \"${safeArg(coverArtPath!!)}\" -map 0:a:0 -map 1:v:0 -c:a libmp3lame -b:a 320k -c:v mjpeg -id3v2_version 3 -metadata:s:v title=\"Album cover\" -metadata:s:v comment=\"Cover (front)\" $metaFlags\"${safeArg(outputPath)}\""
+                "-y -i \"${safeArg(inputPath)}\" -i \"${safeArg(coverArtPath.orEmpty())}\" -map 0:a:0 -map 1:v:0 -c:a libmp3lame -b:a 320k -c:v mjpeg -id3v2_version 3 -metadata:s:v title=\"Album cover\" -metadata:s:v comment=\"Cover (front)\" $metaFlags\"${safeArg(outputPath)}\""
             } else {
                 "-y -i \"${safeArg(inputPath)}\" -vn -c:a libmp3lame -b:a 320k -id3v2_version 3 $metaFlags\"${safeArg(outputPath)}\""
             }
         } else {
             if (hasCover) {
-                "-y -i \"${safeArg(inputPath)}\" -i \"${safeArg(coverArtPath!!)}\" -map 0:a:0 -map 1:v:0 -c:a copy -c:v mjpeg -disposition:v attached_pic $metaFlags\"${safeArg(outputPath)}\""
+                "-y -i \"${safeArg(inputPath)}\" -i \"${safeArg(coverArtPath.orEmpty())}\" -map 0:a:0 -map 1:v:0 -c:a copy -c:v mjpeg -disposition:v attached_pic $metaFlags\"${safeArg(outputPath)}\""
             } else {
                 "-y -i \"${safeArg(inputPath)}\" -vn -c:a copy $metaFlags\"${safeArg(outputPath)}\""
             }

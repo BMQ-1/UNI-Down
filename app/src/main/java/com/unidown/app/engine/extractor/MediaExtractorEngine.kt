@@ -406,11 +406,16 @@ class MediaExtractorEngine(
             .entries
             .sortedByDescending { it.key }
 
+        val preferHighCodec = runCatching { UniDownApp.instance.prefs.preferredVideoCodec.value == "HIGH" }.getOrDefault(false)
         for ((height, candidates) in byResolution) {
             val sorted = candidates.sortedWith(
                 compareByDescending<VideoFormat> { hasAudioTrack(it) }
+                    .thenByDescending {
+                        val vc = (it.vcodec ?: "").lowercase()
+                        if (preferHighCodec) vc.startsWith("av01") || vc.startsWith("vp9") || vc.startsWith("vp09")
+                        else vc.startsWith("avc")
+                    }
                     .thenByDescending { (it.ext ?: "").equals("mp4", ignoreCase = true) }
-                    .thenByDescending { (it.vcodec ?: "").startsWith("avc", ignoreCase = true) }
                     .thenByDescending { !(it.url ?: "").contains(".m3u8", ignoreCase = true) }
                     .thenByDescending { it.fps }
                     .thenByDescending { it.tbr }

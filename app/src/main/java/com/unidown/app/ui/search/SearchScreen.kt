@@ -795,7 +795,7 @@ fun SearchScreen(
                     Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp))
                     if (subTracks.isEmpty()) {
                         Text(
-                            if (loadingSubs) "Loading subtitles…" else "Subtitles: ${if (prefs.autoDownloadSubtitles.value) "Auto (${prefs.preferredSubtitleLang.value})" else "None"}",
+                            if (loadingSubs) stringResource(R.string.loading_subtitles) else "Subtitles: ${if (prefs.autoDownloadSubtitles.value) "Auto (${prefs.preferredSubtitleLang.value})" else "None"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -808,11 +808,11 @@ fun SearchScreen(
                                     subTracks = extractor.extractSubtitles(info.url)
                                     loadingSubs = false
                                     if (subTracks.isEmpty()) {
-                                        Toast.makeText(context, "No subtitles found", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, R.string.no_subtitles_found, Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
-                        ) { Text("Load Tracks", color = BrandTeal) }
+                        ) { Text(stringResource(R.string.load_tracks), color = BrandTeal) }
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                             item {

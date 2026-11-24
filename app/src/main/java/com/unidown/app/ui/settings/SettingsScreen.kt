@@ -82,6 +82,8 @@ fun SettingsScreen() {
     val embedMetadata by prefs.embedMetadata.collectAsState()
     val clipboardPromptEnabled by prefs.clipboardPromptEnabled.collectAsState()
     val searchHistoryEnabled by prefs.searchHistoryEnabled.collectAsState()
+    val sponsorBlockEnabled by prefs.sponsorBlockEnabled.collectAsState()
+    val preferredVideoCodec by prefs.preferredVideoCodec.collectAsState()
     val publicFolderName by prefs.publicFolderName.collectAsState()
     val wifiOnlyDownloads by prefs.wifiOnlyDownloads.collectAsState()
     val hideExtensions by prefs.hideExtensions.collectAsState()
@@ -335,6 +337,22 @@ fun SettingsScreen() {
                 }
                 SwitchRow(Icons.Rounded.History, "Save Recent Search Links", searchHistoryEnabled) {
                     prefs.setSearchHistoryEnabled(it)
+                }
+                SwitchRow(Icons.Rounded.FastForward, "SponsorBlock (Skip YouTube Sponsors)", sponsorBlockEnabled) {
+                    prefs.setSponsorBlockEnabled(it)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Preferred Video Codec", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("COMPAT" to "H.264 (Compatible)", "HIGH" to "VP9 / AV1 (4K/HDR)").forEach { (code, label) ->
+                        FilterChip(
+                            selected = preferredVideoCodec == code,
+                            onClick = { prefs.setPreferredVideoCodec(code) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandTeal, selectedLabelColor = Color.White)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text("Preferred Quick-Download Quality", style = MaterialTheme.typography.titleMedium)
@@ -710,7 +728,7 @@ fun SettingsScreen() {
                 ) {
                     Icon(Icons.Rounded.Archive, contentDescription = null, tint = BrandTeal)
                     Spacer(Modifier.width(8.dp))
-                    Text("Export Decrypted Vault Backup (ZIP)")
+                    Text(stringResource(R.string.export_vault_backup))
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
@@ -740,7 +758,7 @@ fun SettingsScreen() {
         }
 
         item {
-            SectionHeader("About")
+            SectionHeader(stringResource(R.string.sec_about))
             SettingsCard {
                 Text(
                     "UNI-Down v${com.unidown.app.BuildConfig.VERSION_NAME} (${com.unidown.app.BuildConfig.VERSION_CODE})",
@@ -749,7 +767,7 @@ fun SettingsScreen() {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Open-source (GNU GPL-3.0) · Offline-first, zero ads, zero trackers.",
+                    stringResource(R.string.about_foss_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

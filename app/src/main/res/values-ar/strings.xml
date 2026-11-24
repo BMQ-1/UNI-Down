@@ -96,6 +96,12 @@
     <string name="clip_range_label">قص مقطع</string>
     <string name="clip_start_hint">البداية (mm:ss)</string>
     <string name="clip_end_hint">النهاية (mm:ss)</string>
+    <string name="sec_about">حول التطبيق</string>
+    <string name="about_foss_desc">مفتوح المصدر (GNU GPL-3.0) · بدون إعلانات أو تتبع.</string>
+    <string name="export_vault_backup">تصدير نسخة احتياطية من الخزنة (ZIP)</string>
+    <string name="load_tracks">تحميل الترجمات</string>
+    <string name="loading_subtitles">جاري تحميل الترجمات…</string>
+    <string name="no_subtitles_found">لم يتم العثور على ترجمات</string>
     <string name="sec_instagram">حساب إنستغرام (القصص والخاصة)</string>
     <string name="ig_login">تسجيل الدخول إلى إنستغرام</string>
     <string name="ig_logout">تسجيل الخروج</string>

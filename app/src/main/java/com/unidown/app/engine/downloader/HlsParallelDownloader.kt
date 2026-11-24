@@ -60,6 +60,7 @@ class HlsParallelDownloader(
             val totalSegments = resolved.segments.size
             val completedCount = AtomicInteger(0)
             val downloadedBytes = AtomicLong(0L)
+            val lastProgressMs = AtomicLong(0L)
             val startTime = System.currentTimeMillis()
             val semaphore = Semaphore(concurrency.coerceIn(2, 8))
 
@@ -90,15 +91,19 @@ class HlsParallelDownloader(
                             if (isCancelled()) throw InterruptedException("Cancelled")
                             val target = segmentFiles[idx]
                             if (!target.exists() || target.length() == 0L) {
-                                val bytes = downloadSingleSegment(segUrl, headers, target, isCancelled)
+                                val bytes = downloadSegmentWithRetry(segUrl, headers, target, isCancelled)
                                 val totalDown = downloadedBytes.addAndGet(bytes)
                                 val done = completedCount.incrementAndGet()
-                                val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                                val speed = (totalDown * 1000L) / elapsed
-                                val avgSegSize = (totalDown / done.coerceAtLeast(1)).coerceAtLeast(1L)
-                                val estTotal = avgSegSize * totalSegments
-                                val eta = if (speed > 0 && estTotal > totalDown) ((estTotal - totalDown) * 1000L) / speed else -1L
-                                onProgress(totalDown, estTotal, speed, eta)
+                                val now = System.currentTimeMillis()
+                                val prev = lastProgressMs.get()
+                                if (done == totalSegments || (now - prev >= 400L && lastProgressMs.compareAndSet(prev, now))) {
+                                    val elapsed = (now - startTime).coerceAtLeast(1L)
+                                    val speed = (totalDown * 1000L) / elapsed
+                                    val avgSegSize = (totalDown / done.coerceAtLeast(1)).coerceAtLeast(1L)
+                                    val estTotal = avgSegSize * totalSegments
+                                    val eta = if (speed > 0 && estTotal > totalDown) ((estTotal - totalDown) * 1000L) / speed else -1L
+                                    onProgress(totalDown, estTotal, speed, eta)
+                                }
                             }
                         }
                     }
@@ -210,6 +215,28 @@ class HlsParallelDownloader(
                 if (!resp.isSuccessful) null else resp.body?.string()
             }
         }.getOrNull()
+    }
+
+    private suspend fun downloadSegmentWithRetry(
+        url: String,
+        headers: Map<String, String>,
+        dest: File,
+        isCancelled: () -> Boolean,
+        maxRetries: Int = 3
+    ): Long {
+        var attempt = 0
+        var lastErr: Throwable? = null
+        while (attempt < maxRetries && !isCancelled()) {
+            try {
+                return downloadSingleSegment(url, headers, dest, isCancelled)
+            } catch (t: Throwable) {
+                if (t is InterruptedException || isCancelled()) throw t
+                lastErr = t
+                attempt++
+                if (attempt < maxRetries) kotlinx.coroutines.delay(400L * attempt)
+            }
+        }
+        throw (lastErr ?: InterruptedException("Cancelled"))
     }
 
     private fun downloadSingleSegment(

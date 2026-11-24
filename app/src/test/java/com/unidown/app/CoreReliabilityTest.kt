@@ -72,4 +72,21 @@ class CoreReliabilityTest {
         assertNull(com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(""))
         assertNull(com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec("abc"))
     }
+
+    @Test
+    fun sponsorBlockHelper_extractsIdAndInvertsKeepRanges() {
+        assertEquals(
+            "dQw4w9WgXcQ",
+            com.unidown.app.engine.extractor.SponsorBlockHelper.extractYouTubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s")
+        )
+        assertEquals(
+            "jNQXAC9IVRw",
+            com.unidown.app.engine.extractor.SponsorBlockHelper.extractYouTubeId("https://youtu.be/jNQXAC9IVRw")
+        )
+        val keeps = com.unidown.app.engine.extractor.SponsorBlockHelper.invertToKeepRanges(
+            listOf(10.0 to 25.0, 22.0 to 30.0, 50.0 to 60.0),
+            totalDurationSec = 90.0
+        )
+        assertEquals(listOf(0.0 to 10.0, 30.0 to 50.0, 60.0 to 90.0), keeps)
+    }
 }

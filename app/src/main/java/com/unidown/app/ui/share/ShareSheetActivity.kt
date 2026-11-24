@@ -1,10 +1,13 @@
 package com.unidown.app.ui.share
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -13,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +36,11 @@ import com.unidown.app.UniDownApp
 import com.unidown.app.data.model.DownloadInfoModel
 import com.unidown.app.engine.downloader.DownloadService
 import com.unidown.app.engine.extractor.MediaExtractorEngine
+import com.unidown.app.engine.extractor.SiteCookieRequiredException
+import com.unidown.app.engine.instagram.InstagramLoginRequiredException
 import com.unidown.app.ui.common.FormatUtils
+import com.unidown.app.ui.instagram.InstagramLoginActivity
+import com.unidown.app.ui.security.SiteCookieLoginActivity
 import com.unidown.app.ui.theme.BrandTeal
 import com.unidown.app.ui.theme.ErrorRed
 import com.unidown.app.ui.theme.UniDownTheme
@@ -100,17 +108,33 @@ private fun ShareOverlaySheet(
 
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var needsIgLogin by remember { mutableStateOf(false) }
+    var needsCookieUrl by remember { mutableStateOf<String?>(null) }
+    var retryTick by remember { mutableIntStateOf(0) }
     var info by remember { mutableStateOf<DownloadInfoModel?>(null) }
     var saveToVault by remember { mutableStateOf(false) }
     var showClipInputs by remember { mutableStateOf(false) }
     var clipStartText by remember { mutableStateOf("") }
     var clipEndText by remember { mutableStateOf("") }
 
-    LaunchedEffect(targetUrl) {
+    val loginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            retryTick++
+        }
+    }
+
+    LaunchedEffect(targetUrl, retryTick) {
         isLoading = true
+        errorMsg = null
+        needsIgLogin = false
+        needsCookieUrl = null
         val res = extractor.extract(targetUrl, prefs.customExtractorUrl.value)
         isLoading = false
-        res.onSuccess { info = it }.onFailure { errorMsg = it.message ?: context.getString(R.string.no_links_found) }
+        res.onSuccess { info = it }.onFailure { err ->
+            needsIgLogin = err is InstagramLoginRequiredException
+            needsCookieUrl = (err as? SiteCookieRequiredException)?.targetUrl
+            errorMsg = err.message ?: context.getString(R.string.no_links_found)
+        }
     }
 
     ModalBottomSheet(
@@ -133,13 +157,39 @@ private fun ShareOverlaySheet(
                     Text(stringResource(R.string.extracting), style = MaterialTheme.typography.titleMedium)
                 }
             } else if (errorMsg != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ErrorRed)
-                    Spacer(Modifier.width(10.dp))
-                    Text(errorMsg.orEmpty(), color = ErrorRed, style = MaterialTheme.typography.bodyMedium)
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ErrorRed)
+                        Spacer(Modifier.width(10.dp))
+                        Text(errorMsg.orEmpty(), color = ErrorRed, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (needsIgLogin) {
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = { loginLauncher.launch(Intent(context, InstagramLoginActivity::class.java)) },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.ig_login), color = Color.White)
+                        }
+                    } else if (!needsCookieUrl.isNullOrBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                val i = Intent(context, SiteCookieLoginActivity::class.java)
+                                    .putExtra(SiteCookieLoginActivity.EXTRA_START_URL, needsCookieUrl)
+                                loginLauncher.launch(i)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Cookie, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.sign_in_cookie_picker), color = Color.White)
+                        }
+                    }
                 }
             } else {
                 info?.let { model ->
@@ -156,6 +206,29 @@ private fun ShareOverlaySheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(model.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(model.site, style = MaterialTheme.typography.labelMedium, color = BrandTeal)
+                        }
+                        if (model.site.equals("Instagram", ignoreCase = true) && model.links.size > 1) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        model.links.forEachIndexed { idx, lk ->
+                                            DownloadService.enqueue(
+                                                context = context.applicationContext,
+                                                info = model.copy(title = "${model.title}_${idx + 1}"),
+                                                link = lk,
+                                                saveToVault = saveToVault
+                                            )
+                                        }
+                                        Toast.makeText(context.applicationContext, R.string.link_added, Toast.LENGTH_SHORT).show()
+                                        onClose()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("All (${model.links.size})", color = Color.White, fontSize = 12.sp)
+                            }
                         }
                     }
 

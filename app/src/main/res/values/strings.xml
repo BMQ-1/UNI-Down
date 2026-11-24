@@ -96,6 +96,12 @@
     <string name="clip_range_label">Clip Range</string>
     <string name="clip_start_hint">Start (mm:ss)</string>
     <string name="clip_end_hint">End (mm:ss)</string>
+    <string name="sec_about">About</string>
+    <string name="about_foss_desc">Open-source (GNU GPL-3.0) · Offline-first, zero ads, zero trackers.</string>
+    <string name="export_vault_backup">Export Decrypted Vault Backup (ZIP)</string>
+    <string name="load_tracks">Load Tracks</string>
+    <string name="loading_subtitles">Loading subtitles…</string>
+    <string name="no_subtitles_found">No subtitles found</string>
     <string name="sec_instagram">Instagram Account (Stories &amp; Private)</string>
     <string name="ig_login">Log in to Instagram</string>
     <string name="ig_logout">Log out</string>
