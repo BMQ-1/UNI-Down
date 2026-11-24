@@ -311,11 +311,20 @@ class DownloadTaskRunner(
             val chapters = MediaExtractorEngine(context.applicationContext).extractChapters(entity.sourceUrl)
             if (chapters.size > 1) {
                 val chapDir = File(finalOutput.parentFile, DownloadService.sanitizeFileName("${entity.fileName}_chapters")).apply { mkdirs() }
+                val safTree = prefs.customSafTreeUri.value
                 chapters.forEachIndexed { idx, ch ->
                     val safeTitle = DownloadService.sanitizeFileName("${(idx + 1).toString().padStart(2, '0')} - ${ch.title}.${finalOutput.extension}")
                     val outChap = File(chapDir, safeTitle)
-                    FFmpegMuxer.trimMedia(finalOutput.absolutePath, outChap.absolutePath, ch.startSec, ch.endSec)
+                    val trimRes = FFmpegMuxer.trimMedia(finalOutput.absolutePath, outChap.absolutePath, ch.startSec, ch.endSec)
+                    if (trimRes.isSuccess && outChap.exists() && outChap.length() > 0L &&
+                        safTree.isNotBlank() && !prefs.hideFromGallery.value
+                    ) {
+                        if (PublicMediaExporter.exportToSafTree(context.applicationContext, outChap, safTree).isSuccess) {
+                            outChap.delete()
+                        }
+                    }
                 }
+                if (chapDir.listFiles().isNullOrEmpty()) chapDir.delete()
             }
         }
 

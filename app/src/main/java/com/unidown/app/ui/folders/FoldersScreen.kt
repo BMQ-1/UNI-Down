@@ -376,6 +376,24 @@ fun FoldersScreen() {
                     Text(stringResource(R.string.paste), color = BrandTeal)
                 }
             }
+            val customSafUri by prefs.customSafTreeUri.collectAsState()
+            if (customSafUri.isNotBlank()) {
+                IconButton(onClick = {
+                    runCatching {
+                        val treeUri = Uri.parse(customSafUri)
+                        val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                        val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        val openIntent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                            .setDataAndType(docUri, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
+                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(openIntent)
+                    }.onFailure {
+                        Toast.makeText(context, R.string.open_saf_folder, Toast.LENGTH_SHORT).show()
+                    }
+                }) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = stringResource(R.string.open_saf_folder), tint = BrandTeal)
+                }
+            }
             IconButton(onClick = { prefs.setGridView(!isGrid) }) {
                 Icon(if (isGrid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, contentDescription = "Toggle View")
             }

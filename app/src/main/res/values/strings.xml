@@ -114,6 +114,8 @@
     <string name="sniffer_title">Cookie &amp; Stream Sniffer</string>
     <string name="capture_cookies_btn">Capture Cookies</string>
     <string name="detected_streams_fmt">Detected Media Streams (%1$d)</string>
+    <string name="sniffer_browser_btn">Sniffer Browser</string>
+    <string name="open_saf_folder">Linked Folder</string>
     <string name="sec_instagram">Instagram Account (Stories &amp; Private)</string>
     <string name="ig_login">Log in to Instagram</string>
     <string name="ig_logout">Log out</string>

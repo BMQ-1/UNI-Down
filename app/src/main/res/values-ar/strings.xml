@@ -114,6 +114,8 @@
     <string name="sniffer_title">ملتقط الكوكيز والبث المباشر</string>
     <string name="capture_cookies_btn">حفظ الكوكيز</string>
     <string name="detected_streams_fmt">البثوث المكتشفة (%1$d)</string>
+    <string name="sniffer_browser_btn">متصفح الالتقاط</string>
+    <string name="open_saf_folder">المجلد المربوط</string>
     <string name="sec_instagram">حساب إنستغرام (القصص والخاصة)</string>
     <string name="ig_login">تسجيل الدخول إلى إنستغرام</string>
     <string name="ig_logout">تسجيل الخروج</string>

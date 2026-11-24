@@ -56,7 +56,9 @@ class ShareSheetActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val raw = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val raw = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
+            ?: intent?.dataString?.trim()
+            ?: ""
         val rawUrl = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(raw)?.value ?: raw
         val extractedUrl = com.unidown.app.engine.extractor.UrlSanitizer.cleanUrl(rawUrl)
         if (extractedUrl.isBlank()) {

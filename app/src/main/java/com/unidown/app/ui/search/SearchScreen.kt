@@ -345,16 +345,31 @@ fun SearchScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        FilterChip(
-            selected = playlistMode,
-            onClick = { playlistMode = !playlistMode },
-            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            label = { Text(stringResource(if (playlistMode) R.string.playlist_mode_on else R.string.playlist_mode)) },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = BrandTeal,
-                selectedLabelColor = Color.White
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = playlistMode,
+                onClick = { playlistMode = !playlistMode },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                label = { Text(stringResource(if (playlistMode) R.string.playlist_mode_on else R.string.playlist_mode)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = BrandTeal,
+                    selectedLabelColor = Color.White
+                )
             )
-        )
+            AssistChip(
+                onClick = {
+                    context.startActivity(
+                        Intent(context, SiteCookieLoginActivity::class.java)
+                            .putExtra(SiteCookieLoginActivity.EXTRA_START_URL, "https://www.youtube.com")
+                    )
+                },
+                leadingIcon = { Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp), tint = BrandTeal) },
+                label = { Text(stringResource(R.string.sniffer_browser_btn)) }
+            )
+        }
 
         if (searchHistoryEnabled && !screenPrivacyEnabled && searchHistory.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
