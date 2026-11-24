@@ -14,7 +14,7 @@
 
 </div>
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## 🎬 App Showcase
 
@@ -26,7 +26,7 @@
 | :---: | :---: |
 | <img src="docs/media/03-vault-files.gif" width="260" alt="My Files and Vault" /><br><sub>Smart category tabs · Multi-select actions for Vault lock, move & delete</sub> | <img src="docs/media/04-player-editors.gif" width="260" alt="Media3 Player and Settings" /><br><sub>Built-in Media3 video player with controls, share, lock & privacy settings</sub> |
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## ✨ Core Features
 
@@ -50,7 +50,7 @@
 - **Document & Text Viewers:** Built-in **PDF**, **Office/Doc**, **GIF**, and **Text/Markdown** (CommonMark) viewers.
 - **Offline Editors:** Trim videos or convert clips to GIF with **FFmpegMuxer**, and apply filters/adjustments in **ImageEditorActivity**.
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## 🛡️ Privacy & Security
 
@@ -63,7 +63,7 @@
 | **Screen Privacy** | `FLAG_SECURE` toggle to block screenshots and hide app previews in Recents |
 | **One-Tap Privacy Wipe** | Instantly clears cookies, active sessions, and temporary caches from Settings |
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## 🎨 Customization
 
@@ -72,7 +72,7 @@
 - **Launcher Icons:** 8 selectable app icon styles (`LauncherIconHelper`).
 - **Storage Modes:** Save to `My Files`, `By Source`, `By File Type`, or `Ask Me Every Time`.
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## 📂 Project Structure
 
@@ -104,7 +104,7 @@ UNI-Down/
 └── docs/media/          # Showcase GIFs & animated SVG dividers
 ```
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## 🧰 Tech Stack
 
@@ -116,7 +116,7 @@ UNI-Down/
 | **Storage & Background** | Room (`2.8.5` + KSP), WorkManager (`2.10.0`), Kotlin Coroutines (`1.10.1`) |
 | **Security** | Android Keystore (`AES-256-GCM`), AndroidX Biometric (`1.1.0`) |
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 ## 🚀 Build & Setup
 
@@ -137,7 +137,7 @@ UNI-Down/
 ./gradlew assembleRelease
 ```
 
-<p align="center"><img src="docs/media/divider.svg" width="100%" height="18" alt="divider" /></p>
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
 <div align="center">
 
