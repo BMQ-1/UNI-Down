@@ -48,8 +48,9 @@
 
 ## ✨ Hauptfunktionen
 
-- **Multi-Plattform-Extraktor:** Eingebettetes **yt-dlp** (`youtubedl-android`), Direktlinks, **HLS (`.m3u8`)** und eigener **Instagram**-Extraktor (Beiträge, Reels, Karussells, Highlights & Stories).
-- **Paralleler Download-Manager:** 4-Chunk-Downloads (`ChunkedDownloader` & `HlsParallelDownloader`), Vordergrunddienst, Pause/Fortsetzen und automatisches Muxing via **FFmpegKit**.
+- **Extraktor-Engine:** Eingebettetes **yt-dlp**, Direktlinks, **HLS (`.m3u8`)**, **DASH (`.mpd`)**, **Instagram**-Extraktor, werbeblockierender **Stream-Sniffer-Browser** & automatische URL-Tracking-Bereinigung.
+- **Schwebendes Share-Sheet & Quick Tile:** Wähle Qualität, **320-kbps-MP3 mit Cover-Art**, Zeitbereichs-Clip (`mm:ss`) oder **Direkt in Tresor**, ohne die Quell-App zu verlassen.
+- **Paralleler Download-Manager:** 4-Chunk-Downloads, Speed-Limit, Dateinamen-Vorlagen, öffentlicher/SD-Ordner (**SAF**), **SponsorBlock**, Kapitel-Splitting, Nacht-Zeitplan & **FFmpegKit**-Muxing.
 - **Dateimanager & Tresor:** Kategorien, **ZIP**-Komprimierung/Entpacken, Duplikatsuche, Audiorecorder und **AES-256-GCM**-Tresor mit Biometrie- und PIN-Schutz.
 - **Player, Viewer & Editoren:** **Media3** mit PiP & Gesten, Viewer für **PDF, Office, GIF & Markdown**, sowie Offline-Video-Trimmer/GIF-Konverter (FFmpeg) und Bildeditor.
 

@@ -39,7 +39,7 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = 'PAUSED', errorMessage = 'Interrupted — tap Resume to continue' WHERE status IN ('DOWNLOADING', 'MERGING')")
     suspend fun resetOrphanedActiveToPaused()
 
-    @Query("UPDATE downloads SET status = 'QUEUED', errorMessage = NULL WHERE status = 'PAUSED' AND errorMessage LIKE 'Waiting for Wi-Fi%'")
+    @Query("UPDATE downloads SET status = 'QUEUED', errorMessage = NULL WHERE status = 'PAUSED' AND (errorMessage LIKE 'Waiting for Wi-Fi%' OR errorMessage LIKE 'Scheduled for%')")
     suspend fun requeueWifiWaiting(): Int
 
     @Query("UPDATE downloads SET downloadedBytes = :downloaded, totalBytes = :total, speedBytesPerSec = :speed, etaMillis = :eta WHERE id = :id")

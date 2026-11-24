@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,7 +118,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                     },
                     topBar = {
                         TopAppBar(
-                            title = { Text("In-App Cookie Picker") },
+                            title = { Text(stringResource(com.unidown.app.R.string.sniffer_title)) },
                             navigationIcon = {
                                 IconButton(onClick = { finish() }) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -133,7 +134,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                 ) {
                                     Icon(Icons.Rounded.Cookie, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Capture Cookies", color = Color.White)
+                                    Text(stringResource(com.unidown.app.R.string.capture_cookies_btn), color = Color.White)
                                 }
                             }
                         )
@@ -259,9 +260,9 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Detected Media Streams (${sniffedStreams.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(stringResource(com.unidown.app.R.string.detected_streams_fmt, sniffedStreams.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 TextButton(onClick = { sniffedStreams.clear(); showStreamsSheet = false }) {
-                                    Text("Clear", color = BrandTeal)
+                                    Text(stringResource(com.unidown.app.R.string.clear), color = BrandTeal)
                                 }
                             }
                             Spacer(Modifier.height(8.dp))

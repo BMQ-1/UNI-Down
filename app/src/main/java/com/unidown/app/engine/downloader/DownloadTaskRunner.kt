@@ -303,6 +303,22 @@ class DownloadTaskRunner(
             )
         }
 
+        // 3b. Optional Chapter-to-Track Splitting
+        if (entity != null && prefs.splitChaptersEnabled.value &&
+            entity.clipStartSec == null && !entity.saveToVault &&
+            finalOutput.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov", "mp3", "m4a")
+        ) {
+            val chapters = MediaExtractorEngine(context.applicationContext).extractChapters(entity.sourceUrl)
+            if (chapters.size > 1) {
+                val chapDir = File(finalOutput.parentFile, DownloadService.sanitizeFileName("${entity.fileName}_chapters")).apply { mkdirs() }
+                chapters.forEachIndexed { idx, ch ->
+                    val safeTitle = DownloadService.sanitizeFileName("${(idx + 1).toString().padStart(2, '0')} - ${ch.title}.${finalOutput.extension}")
+                    val outChap = File(chapDir, safeTitle)
+                    FFmpegMuxer.trimMedia(finalOutput.absolutePath, outChap.absolutePath, ch.startSec, ch.endSec)
+                }
+            }
+        }
+
         // 4. Direct-to-Vault vs Public Gallery Export
         if (entity?.saveToVault == true) {
             val vaultDir = FileManagerRepository(context.applicationContext).vaultDir
@@ -315,12 +331,22 @@ class DownloadTaskRunner(
             finalOutput = vaulted
             dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
         } else {
-            dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())
+            val fileLen = finalOutput.length()
             val safTree = prefs.customSafTreeUri.value
             if (safTree.isNotBlank() && !prefs.hideFromGallery.value) {
-                PublicMediaExporter.exportToSafTree(context.applicationContext, finalOutput, safTree)
-            } else if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
-                PublicMediaExporter.exportToDevice(context.applicationContext, finalOutput, prefs.publicFolderName.value)
+                val safRes = PublicMediaExporter.exportToSafTree(context.applicationContext, finalOutput, safTree)
+                val safUri = safRes.getOrNull()
+                if (!safUri.isNullOrBlank()) {
+                    finalOutput.delete()
+                    dao.markCompleted(id, DownloadStatus.COMPLETED, safUri, fileLen)
+                } else {
+                    dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
+                }
+            } else {
+                dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
+                if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
+                    PublicMediaExporter.exportToDevice(context.applicationContext, finalOutput, prefs.publicFolderName.value)
+                }
             }
         }
         if (prefs.autoDeleteCompleted.value) {

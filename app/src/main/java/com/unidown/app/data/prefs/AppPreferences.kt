@@ -149,6 +149,18 @@ class AppPreferences(context: Context) {
     private val _autoUpdateYtDlp = MutableStateFlow(sp.getBoolean("auto_update_ytdlp", false))
     val autoUpdateYtDlp: StateFlow<Boolean> = _autoUpdateYtDlp.asStateFlow()
 
+    private val _scheduleWindowEnabled = MutableStateFlow(sp.getBoolean("schedule_window_enabled", false))
+    val scheduleWindowEnabled: StateFlow<Boolean> = _scheduleWindowEnabled.asStateFlow()
+
+    private val _scheduleStartHour = MutableStateFlow(sp.getInt("schedule_start_hour", 1).coerceIn(0, 23))
+    val scheduleStartHour: StateFlow<Int> = _scheduleStartHour.asStateFlow()
+
+    private val _scheduleEndHour = MutableStateFlow(sp.getInt("schedule_end_hour", 6).coerceIn(0, 23))
+    val scheduleEndHour: StateFlow<Int> = _scheduleEndHour.asStateFlow()
+
+    private val _splitChaptersEnabled = MutableStateFlow(sp.getBoolean("split_chapters_enabled", false))
+    val splitChaptersEnabled: StateFlow<Boolean> = _splitChaptersEnabled.asStateFlow()
+
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
@@ -347,6 +359,24 @@ class AppPreferences(context: Context) {
     fun setAutoUpdateYtDlp(enabled: Boolean) {
         sp.edit().putBoolean("auto_update_ytdlp", enabled).apply()
         _autoUpdateYtDlp.value = enabled
+    }
+
+    fun setScheduleWindowEnabled(enabled: Boolean) {
+        sp.edit().putBoolean("schedule_window_enabled", enabled).apply()
+        _scheduleWindowEnabled.value = enabled
+    }
+
+    fun setScheduleHours(startHour: Int, endHour: Int) {
+        val s = startHour.coerceIn(0, 23)
+        val e = endHour.coerceIn(0, 23)
+        sp.edit().putInt("schedule_start_hour", s).putInt("schedule_end_hour", e).apply()
+        _scheduleStartHour.value = s
+        _scheduleEndHour.value = e
+    }
+
+    fun setSplitChaptersEnabled(enabled: Boolean) {
+        sp.edit().putBoolean("split_chapters_enabled", enabled).apply()
+        _splitChaptersEnabled.value = enabled
     }
 
     fun addSearchHistory(url: String) {

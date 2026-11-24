@@ -32,6 +32,16 @@ class WifiResumeWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        val prefs = UniDownApp.instance.prefs
+        if (prefs.scheduleWindowEnabled.value &&
+            !DownloadService.isWithinScheduleWindow(
+                java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+                prefs.scheduleStartHour.value,
+                prefs.scheduleEndHour.value
+            )
+        ) {
+            return Result.retry()
+        }
         val dao = UniDownApp.instance.database.downloadDao()
         val count = dao.requeueWifiWaiting()
         if (count <= 0) return Result.success()

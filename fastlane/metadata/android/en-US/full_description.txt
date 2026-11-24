@@ -1,11 +1,14 @@
 UNI-Down is an all-in-one, offline-first media downloader, encrypted file vault, player, and editor for Android — free, open-source, and completely ad-free.
 
 Features:
-* Multi-platform media & subtitle extraction via embedded yt-dlp, direct links, and HLS (.m3u8)
+* Multi-platform media, chapter & subtitle extraction via embedded yt-dlp, direct links, HLS (.m3u8) & DASH (.mpd)
+* Floating Share-Sheet overlay (Configure & Download) with 1-tap 320 kbps tagged MP3 + cover art, time-range clipping, and Direct-to-Vault
+* Built-in ad-blocking Stream-Sniffer Browser for authenticated and dynamic streaming sites
+* SponsorBlock integration, H.264 vs VP9/AV1 codec preference, and automatic URL tracking-parameter stripping
 * Dedicated Instagram extractor for Posts, Reels, Carousels, Highlights & Stories
-* 4-chunk parallel downloader with foreground service queue, pause/resume & FFmpeg stream muxing
+* 4-chunk parallel downloader with SAF custom public/SD folder export, filename templates, speed limiter, overnight schedule, and FFmpeg stream muxing
 * Private Vault with streaming AES-256-GCM encryption protected by Biometric & PIN authentication
 * Built-in Media3 player (PiP, brightness/mute gestures) and PDF, Office, GIF & Markdown viewers
-* Offline FFmpeg video trimmer / GIF converter and image filter editor
+* Offline FFmpeg video trimmer / GIF converter, chapter splitter, and image filter editor
 * Privacy-first: Android Keystore session encryption, automatic JPEG EXIF/GPS stripping, .nomedia isolation, FLAG_SECURE screen lock, and one-tap Privacy Wipe
-* English & Arabic (RTL) UI with Dark/Light/System themes and 8 selectable launcher icons
+* English & Arabic (RTL) UI with Dark/Light/System themes, Quick Settings Tile, and 8 selectable launcher icons

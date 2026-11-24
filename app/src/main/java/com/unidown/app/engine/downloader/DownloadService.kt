@@ -171,6 +171,19 @@ class DownloadService : Service() {
                     WifiResumeWorker.schedule(applicationContext)
                     return@launch
                 }
+                if (prefs.scheduleWindowEnabled.value && !bypassWifi &&
+                    !isWithinScheduleWindow(
+                        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+                        prefs.scheduleStartHour.value,
+                        prefs.scheduleEndHour.value
+                    )
+                ) {
+                    val s = prefs.scheduleStartHour.value
+                    val e = prefs.scheduleEndHour.value
+                    dao.updateStatus(id, DownloadStatus.PAUSED, "Scheduled for ${s}:00–${e}:00")
+                    WifiResumeWorker.schedule(applicationContext)
+                    return@launch
+                }
                 taskRunner.runTask(
                     id = id,
                     isCancelled = { cancelledFlags[id] == true },
@@ -497,6 +510,12 @@ class DownloadService : Service() {
                 .replace(Regex("\\s{2,}"), " ")
                 .trim()
             return sanitizeFileName(rendered)
+        }
+
+        fun isWithinScheduleWindow(hourOfDay: Int, startHour: Int, endHour: Int): Boolean {
+            return if (startHour == endHour) true
+            else if (startHour < endHour) hourOfDay in startHour until endHour
+            else hourOfDay >= startHour || hourOfDay < endHour
         }
 
         fun pauseAll(context: Context) {

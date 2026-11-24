@@ -88,6 +88,8 @@ fun SettingsScreen() {
     val speedLimitKbps by prefs.speedLimitKbps.collectAsState()
     val filenameTemplate by prefs.filenameTemplate.collectAsState()
     val autoUpdateYtDlp by prefs.autoUpdateYtDlp.collectAsState()
+    val scheduleWindowEnabled by prefs.scheduleWindowEnabled.collectAsState()
+    val splitChaptersEnabled by prefs.splitChaptersEnabled.collectAsState()
 
     val safTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -355,11 +357,17 @@ fun SettingsScreen() {
                 SwitchRow(Icons.Rounded.History, "Save Recent Search Links", searchHistoryEnabled) {
                     prefs.setSearchHistoryEnabled(it)
                 }
-                SwitchRow(Icons.Rounded.FastForward, "SponsorBlock (Skip YouTube Sponsors)", sponsorBlockEnabled) {
+                SwitchRow(Icons.Rounded.FastForward, stringResource(R.string.sponsorblock_toggle), sponsorBlockEnabled) {
                     prefs.setSponsorBlockEnabled(it)
                 }
+                SwitchRow(Icons.Rounded.Schedule, stringResource(R.string.schedule_overnight_title), scheduleWindowEnabled) {
+                    prefs.setScheduleWindowEnabled(it)
+                }
+                SwitchRow(Icons.AutoMirrored.Rounded.PlaylistAddCheck, stringResource(R.string.split_chapters_title), splitChaptersEnabled) {
+                    prefs.setSplitChaptersEnabled(it)
+                }
                 Spacer(Modifier.height(10.dp))
-                Text("Preferred Video Codec", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.preferred_codec_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("COMPAT" to "H.264 (Compatible)", "HIGH" to "VP9 / AV1 (4K/HDR)").forEach { (code, label) ->
@@ -392,7 +400,7 @@ fun SettingsScreen() {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("Bandwidth Speed Limit", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.speed_limit_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val speedOpts = listOf(0 to "Unlimited", 1024 to "1 MB/s", 2048 to "2 MB/s", 5120 to "5 MB/s")
@@ -406,7 +414,7 @@ fun SettingsScreen() {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("Filename Template", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.filename_template_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val templates = listOf(
@@ -436,7 +444,11 @@ fun SettingsScreen() {
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (customSafTreeUri.isBlank()) "Pick Public / SD Folder" else "Custom Folder Linked", maxLines = 1)
+                        Text(
+                            if (customSafTreeUri.isBlank()) stringResource(R.string.pick_saf_folder)
+                            else stringResource(R.string.saf_folder_linked),
+                            maxLines = 1
+                        )
                     }
                     if (customSafTreeUri.isNotBlank()) {
                         TextButton(onClick = { prefs.setCustomSafTreeUri("") }) {
@@ -444,7 +456,7 @@ fun SettingsScreen() {
                         }
                     }
                 }
-                SwitchRow(Icons.Rounded.Update, "Weekly Auto-Update yt-dlp (Wi-Fi)", autoUpdateYtDlp) {
+                SwitchRow(Icons.Rounded.Update, stringResource(R.string.auto_update_ytdlp), autoUpdateYtDlp) {
                     prefs.setAutoUpdateYtDlp(it)
                     com.unidown.app.engine.extractor.YtDlpUpdateWorker.syncSchedule(context, it)
                 }

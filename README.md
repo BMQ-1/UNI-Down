@@ -49,14 +49,16 @@
 ## ✨ Core Features
 
 ### 🔍 Search & Extraction Engine
-- **Multi-Platform Support:** Extract video, audio, and subtitles via embedded **yt-dlp** (`youtubedl-android`), direct media URLs, **HLS (`.m3u8`)**, and an optional custom extractor API.
+- **Multi-Platform Support:** Extract video, audio, chapters, and subtitles via embedded **yt-dlp** (`youtubedl-android`), direct media URLs, **HLS (`.m3u8`)**, **DASH (`.mpd`)**, and an optional custom extractor API.
+- **Floating Share-Sheet & Quick Tile:** Share any link to the translucent **Configure & Download** overlay (with 1-tap **320 kbps tagged MP3 + cover art**, **Clip Range**, and **Save to Vault**), or launch from the **Quick Settings Tile**.
+- **Built-in Stream-Sniffer Browser:** Ad-blocking WebView sniffer (`SiteCookieLoginActivity`) that captures live `.m3u8`, `.mpd`, `.mp4`, `.mp3`, and `.m4a` streams on authenticated or dynamic sites.
 - **Dedicated Instagram Engine:** Download Posts, Reels, Carousels, Highlights, Stories, and browse profiles (`InstagramProfileSheet`).
-- **Quick Share Intent:** Share any link from another app directly to **Quick Download (UNI-Down)** without opening the main shell first.
+- **Privacy URL Sanitizer:** Automatically strips tracking parameters (`?si=`, `?igsh=`, `utm_*`, `fbclid`) on paste and share.
 
 ### ⚡ High-Speed Download Manager
-- **Parallel Chunking:** `ChunkedDownloader` and `HlsParallelDownloader` split streams for faster, resumable transfers.
-- **Foreground Service & Queue:** Reliable background execution via `DownloadService` and Room database persistence with **Pause**, **Resume**, **Retry**, **Priority**, and status filters (`All`, `Active`, `Completed`, `Failed`).
-- **Auto-Muxing:** Embedded **FFmpegKit** merges separate high-res video and audio streams automatically.
+- **Parallel Chunking & Speed Control:** `ChunkedDownloader` and `HlsParallelDownloader` split streams for fast, resumable transfers with configurable **Bandwidth Speed Limit** and **Filename Templates**.
+- **Foreground Service, Schedule & Queue:** Reliable background execution via `DownloadTaskRunner`, **Pause All / Resume All**, **Overnight Wi-Fi Schedule**, **SponsorBlock** segment skipping, and weekly opt-in `yt-dlp` updates.
+- **Auto-Muxing & Chapter Splitting:** Embedded **FFmpegKit** merges separate HD video/audio streams, embeds ID3/MP4 tags + cover art, and optionally splits chapters into individual tracks.
 
 ### 📁 File Manager & Encrypted Vault
 - **Smart Categories:** Organize by `Folders`, `Videos`, `Audio`, `Images`, `Documents`, `Archives`, and `Trash` (with restore & empty trash).
@@ -88,7 +90,7 @@
 - **Themes:** Dark, Light, and System Default built with **Material 3**.
 - **Bilingual UI:** Full **English** and **Arabic (`العربية`)** support with automatic RTL layout switching.
 - **Launcher Icons:** 8 selectable app icon styles (`LauncherIconHelper`).
-- **Storage Modes:** Save to `My Files`, `By Source`, `By File Type`, or `Ask Me Every Time`.
+- **Storage Modes:** Save to `My Files`, `By Source`, `By File Type`, `Ask Me Every Time`, or any **Public / SD-Card Folder (SAF)** without duplicate copies.
 
 <p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 

@@ -48,8 +48,9 @@
 
 ## ✨ Funciones Principales
 
-- **Motor de extracción:** `yt-dlp` integrado (`youtubedl-android`), enlaces directos, **HLS (`.m3u8`)** y extractor dedicado para **Instagram** (Publicaciones, Reels, Carruseles, Highlights e Historias).
-- **Gestor de descargas paralelo:** Fragmentación en 4 partes (`ChunkedDownloader` y `HlsParallelDownloader`), servicio en primer plano, pausa/reanudación y fusión automática con **FFmpegKit**.
+- **Motor de extracción:** `yt-dlp` integrado, enlaces directos, **HLS (`.m3u8`)**, **DASH (`.mpd`)**, extractor dedicado para **Instagram**, navegador **Stream-Sniffer** con bloqueo de anuncios y limpiador automático de parámetros de rastreo.
+- **Hoja flotante al compartir y Tile rápido:** Configura calidad, **MP3 320 kbps con carátula**, recorte de rango (`mm:ss`) o **Guardar en Bóveda** sin salir de la app original.
+- **Gestor de descargas paralelo:** Fragmentación en 4 partes, límite de velocidad, plantillas de nombre, carpeta pública/SD (**SAF**), **SponsorBlock**, división por capítulos, horario nocturno Wi-Fi y fusión automática con **FFmpegKit**.
 - **Gestor de archivos y bóveda cifrada:** Categorías inteligentes, compresión/extracción **ZIP**, detector de duplicados, grabadora de audio y bóveda **AES-256-GCM** protegida por biometría y PIN.
 - **Reproductor, visores y editores:** **Media3** con PiP y gestos, visores de **PDF, Office, GIF y Markdown**, además de recorte de vídeo/GIF con FFmpeg y editor de imágenes sin conexión.
 

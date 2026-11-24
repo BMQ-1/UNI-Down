@@ -192,11 +192,23 @@ fun DownloadsScreen() {
                                 item = item,
                                 onOpen = {
                                     if (item.status == DownloadStatus.COMPLETED) {
-                                        val f = File(item.outputFilePath)
-                                        if (f.exists()) {
-                                            FormatUtils.openFileWithBuiltInViewer(context, f)
+                                        if (item.outputFilePath.startsWith("content://")) {
+                                            runCatching {
+                                                val uri = android.net.Uri.parse(item.outputFilePath)
+                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                                    .setData(uri)
+                                                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                context.startActivity(intent)
+                                            }.onFailure {
+                                                Toast.makeText(context, "Unable to open exported file", Toast.LENGTH_SHORT).show()
+                                            }
                                         } else {
-                                            Toast.makeText(context, "File no longer exists at saved path", Toast.LENGTH_SHORT).show()
+                                            val f = File(item.outputFilePath)
+                                            if (f.exists()) {
+                                                FormatUtils.openFileWithBuiltInViewer(context, f)
+                                            } else {
+                                                Toast.makeText(context, "File no longer exists at saved path", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     } else {
                                         selectedInfo = item
@@ -262,8 +274,17 @@ fun DownloadsScreen() {
                             Text("Save to Device", color = BrandTeal)
                         }
                         TextButton(onClick = {
-                            val f = File(item.outputFilePath)
-                            if (f.exists()) FormatUtils.shareFile(context, f)
+                            if (item.outputFilePath.startsWith("content://")) {
+                                val uri = android.net.Uri.parse(item.outputFilePath)
+                                val share = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                    .setType("*/*")
+                                    .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                context.startActivity(android.content.Intent.createChooser(share, "Share"))
+                            } else {
+                                val f = File(item.outputFilePath)
+                                if (f.exists()) FormatUtils.shareFile(context, f)
+                            }
                             selectedInfo = null
                         }) {
                             Text(stringResource(R.string.share))

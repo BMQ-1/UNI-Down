@@ -114,4 +114,13 @@ class CoreReliabilityTest {
         )
         assertEquals("Demo Video [Alice] (1080p)", name)
     }
+
+    @Test
+    fun downloadService_scheduleWindowHandlesOvernightWrap() {
+        assertTrue(DownloadService.isWithinScheduleWindow(2, 1, 6))
+        assertFalse(DownloadService.isWithinScheduleWindow(14, 1, 6))
+        assertTrue(DownloadService.isWithinScheduleWindow(23, 22, 5))
+        assertTrue(DownloadService.isWithinScheduleWindow(3, 22, 5))
+        assertFalse(DownloadService.isWithinScheduleWindow(12, 22, 5))
+    }
 }

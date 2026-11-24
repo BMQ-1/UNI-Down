@@ -246,6 +246,41 @@ class MediaExtractorEngine(
         }
     }
 
+    data class MediaChapter(val title: String, val startSec: Double, val endSec: Double)
+
+    suspend fun extractChapters(targetUrl: String): List<MediaChapter> = withContext(Dispatchers.IO) {
+        var ephemeralCookieFile: java.io.File? = null
+        try {
+            val initRes = YtDlpManager.ensureInitialized(appContext)
+            if (initRes.isFailure) return@withContext emptyList()
+            ephemeralCookieFile = SiteCookieStore(appContext).writeEphemeralNetscapeCookiesFile(targetUrl)
+            val request = YoutubeDLRequest(targetUrl).apply {
+                addOption("--no-playlist")
+                addOption("--dump-single-json")
+                addOption("--no-warnings")
+                if (ephemeralCookieFile != null) addOption("--cookies", ephemeralCookieFile.absolutePath)
+            }
+            val response = YoutubeDL.getInstance().execute(request, null)
+            val root = org.json.JSONObject(response.out.orEmpty())
+            val arr = root.optJSONArray("chapters") ?: return@withContext emptyList()
+            val out = mutableListOf<MediaChapter>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val s = obj.optDouble("start_time", -1.0)
+                val e = obj.optDouble("end_time", -1.0)
+                val title = obj.optString("title").ifBlank { "Chapter ${i + 1}" }
+                if (s >= 0.0 && e > s + 0.5) {
+                    out.add(MediaChapter(title = title, startSec = s, endSec = e))
+                }
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            ephemeralCookieFile?.delete()
+        }
+    }
+
     suspend fun extractPlaylist(targetUrl: String): Result<List<PlaylistEntry>> = withContext(Dispatchers.IO) {
         var ephemeralCookieFile: java.io.File? = null
         try {
