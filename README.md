@@ -4,15 +4,33 @@
 
 **All-in-One Private Media Downloader, Encrypted Vault, Player & Studio for Android**
 
+[![English](https://img.shields.io/badge/Lang-English-0F766E?style=flat-square)](README.md)
+[![العربية](https://img.shields.io/badge/%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-1E293B?style=flat-square)](README.ar.md)
+[![Español](https://img.shields.io/badge/Idioma-Espa%C3%B1ol-1E293B?style=flat-square)](README.es.md)
+[![Français](https://img.shields.io/badge/Langue-Fran%C3%A7ais-1E293B?style=flat-square)](README.fr.md)
+[![Deutsch](https://img.shields.io/badge/Sprache-Deutsch-1E293B?style=flat-square)](README.de.md)
+
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%E2%80%9336)-3DDC84?style=flat-square&logo=android&logoColor=white)](#build--setup)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#tech-stack)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](#tech-stack)
 [![Encryption](https://img.shields.io/badge/Vault-AES--256--GCM-0F766E?style=flat-square)](#privacy--security)
-[![Languages](https://img.shields.io/badge/Languages-EN%20%7C%20%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-1E293B?style=flat-square)](#customization)
+[![License](https://img.shields.io/badge/License-GPL--3.0-1E293B?style=flat-square)](LICENSE)
 
-[Showcase](#-app-showcase) · [Features](#-core-features) · [Privacy & Security](#-privacy--security) · [Architecture](#-project-structure) · [Build & Setup](#-build--setup)
+[Get App](#-get-uni-down) · [Showcase](#-app-showcase) · [Features](#-core-features) · [Privacy & Security](#-privacy--security) · [Architecture](#-project-structure) · [Build & Setup](#-build--setup)
 
 </div>
+
+<p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
+
+## 📥 Get UNI-Down
+
+| Method | Best For | How to Get It |
+| :--- | :--- | :--- |
+| **GitHub Releases (APK)** | Direct sideload on Android 8.0+ | Download the `universal` APK (or `arm64-v8a` / `armeabi-v7a` split) from the **Releases** tab and install it on your device. |
+| **F-Droid** | Automatic FOSS updates | Pre-configured with `fastlane/` metadata, `GPL-3.0` license, and reproducible builds (`dependenciesInfo` disabled) for F-Droid publishing. |
+| **Build from Source** | Developers & verification | Clone the repository and run `./gradlew assembleRelease` (see [Build & Setup](#-build--setup)). |
+
+> **Tip:** Enable **Install unknown apps** for your browser or file manager if sideloading the APK directly. Verify your device architecture (`arm64-v8a` for modern phones, or pick `universal` if unsure).
 
 <p align="center"><img src="docs/media/divider.svg" width="100%" height="12" alt="divider" /></p>
 
@@ -100,6 +118,7 @@ UNI-Down/
 │       ├── settings/    # Preferences, Privacy Wipe, LauncherIconHelper
 │       ├── theme/       # Material 3 colors, typography & theme
 │       └── viewers/     # PDF, Doc, GIF & Text/Markdown viewers
+├── fastlane/            # F-Droid store metadata & changelogs
 ├── gradle/libs.versions.toml
 └── docs/media/          # Showcase GIFs & animated SVG dividers
 ```
@@ -121,7 +140,7 @@ UNI-Down/
 ## 🚀 Build & Setup
 
 ### Prerequisites
-- **Android Studio** (or Android SDK CLI) with **SDK 36** and **JDK 17**
+- **Android Studio** (or Android SDK CLI) with **SDK 36** and **JDK 17+**
 - `ANDROID_HOME` set (or let Gradle/Android Studio generate `local.properties`)
 
 ### Build Commands
