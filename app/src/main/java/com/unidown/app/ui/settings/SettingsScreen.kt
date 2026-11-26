@@ -379,7 +379,11 @@ fun SettingsScreen() {
                 SwitchRow(Icons.Rounded.FastForward, stringResource(R.string.sponsorblock_toggle), sponsorBlockEnabled) {
                     prefs.setSponsorBlockEnabled(it)
                 }
-                SwitchRow(Icons.Rounded.Schedule, stringResource(R.string.schedule_overnight_title), scheduleWindowEnabled) {
+                SwitchRow(
+                    Icons.Rounded.Schedule,
+                    "Download Schedule (${"%02d".format(scheduleStartHour)}:00–${"%02d".format(scheduleEndHour)}:00)",
+                    scheduleWindowEnabled
+                ) {
                     prefs.setScheduleWindowEnabled(it)
                 }
                 if (scheduleWindowEnabled) {
