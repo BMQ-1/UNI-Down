@@ -90,6 +90,8 @@ fun SettingsScreen() {
     val filenameTemplate by prefs.filenameTemplate.collectAsState()
     val autoUpdateYtDlp by prefs.autoUpdateYtDlp.collectAsState()
     val scheduleWindowEnabled by prefs.scheduleWindowEnabled.collectAsState()
+    val scheduleStartHour by prefs.scheduleStartHour.collectAsState()
+    val scheduleEndHour by prefs.scheduleEndHour.collectAsState()
     val splitChaptersEnabled by prefs.splitChaptersEnabled.collectAsState()
 
     val safTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -117,6 +119,7 @@ fun SettingsScreen() {
     val stripExifEnabled by prefs.stripExifEnabled.collectAsState()
     val hideFromGallery by prefs.hideFromGallery.collectAsState()
     val vaultLockEnabled by prefs.vaultLockEnabled.collectAsState()
+    val appLockEnabled by prefs.appLockEnabled.collectAsState()
     val vaultEncryptFiles by prefs.vaultEncryptFiles.collectAsState()
 
     val repo = remember { FileManagerRepository(context) }
@@ -283,6 +286,21 @@ fun SettingsScreen() {
                     prefs.setAutoSaveGallery(it)
                     SecurityPrivacyHelper.syncNoMediaFile(context, hideFromGallery && !it)
                 }
+                if (hideFromGallery) {
+                    Text(
+                        "Auto-Save & SAF export are paused while Hide from Gallery is active.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 36.dp, bottom = 6.dp)
+                    )
+                } else if (customSafTreeUri.isNotBlank()) {
+                    Text(
+                        "Custom SAF Folder is linked and takes priority over Auto-Save to Gallery.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 36.dp, bottom = 6.dp)
+                    )
+                }
                 if (autoSaveGallery) {
                     Row(
                         modifier = Modifier
@@ -363,6 +381,28 @@ fun SettingsScreen() {
                 }
                 SwitchRow(Icons.Rounded.Schedule, stringResource(R.string.schedule_overnight_title), scheduleWindowEnabled) {
                     prefs.setScheduleWindowEnabled(it)
+                }
+                if (scheduleWindowEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 36.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { prefs.setScheduleHours((scheduleStartHour + 1) % 24, scheduleEndHour) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Start: ${"%02d".format(scheduleStartHour)}:00")
+                        }
+                        OutlinedButton(
+                            onClick = { prefs.setScheduleHours(scheduleStartHour, (scheduleEndHour + 1) % 24) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("End: ${"%02d".format(scheduleEndHour)}:00")
+                        }
+                    }
                 }
                 SwitchRow(Icons.AutoMirrored.Rounded.PlaylistAddCheck, stringResource(R.string.split_chapters_title), splitChaptersEnabled) {
                     prefs.setSplitChaptersEnabled(it)
@@ -723,6 +763,33 @@ fun SettingsScreen() {
         item { SectionHeader(stringResource(R.string.sec_privacy)) }
         item {
             SettingsCard {
+                SwitchRow(Icons.Rounded.Lock, "App Biometric / Device Lock", appLockEnabled) { enable ->
+                    if (enable) {
+                        if (!VaultAuthHelper.canUseBiometricsOrDeviceCredential(context) && !prefs.hasVaultPin()) {
+                            Toast.makeText(context, "Enroll a device lock/biometric or set a Vault PIN first", Toast.LENGTH_LONG).show()
+                        } else {
+                            VaultAuthHelper.authenticate(
+                                context = context,
+                                prefs = prefs,
+                                title = "Enable App Lock",
+                                subtitle = "Confirm identity to require authentication on app launch",
+                                onAuthenticated = { prefs.setAppLockEnabled(true) },
+                                onRequestPinFallback = { pendingVaultPinVerifyAction = { prefs.setAppLockEnabled(true) } },
+                                onError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                            )
+                        }
+                    } else {
+                        VaultAuthHelper.authenticate(
+                            context = context,
+                            prefs = prefs,
+                            title = "Disable App Lock",
+                            subtitle = "Confirm identity to turn off app launch lock",
+                            onAuthenticated = { prefs.setAppLockEnabled(false) },
+                            onRequestPinFallback = { pendingVaultPinVerifyAction = { prefs.setAppLockEnabled(false) } },
+                            onError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        )
+                    }
+                }
                 SwitchRow(Icons.Rounded.Fingerprint, "Private Vault Biometric / PIN Lock", vaultLockEnabled) { enable ->
                     if (enable) {
                         if (!VaultAuthHelper.canUseBiometricsOrDeviceCredential(context) && !prefs.hasVaultPin()) {
@@ -1011,24 +1078,5 @@ private fun SwitchRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(checkedTrackColor = BrandTeal)
         )
-    }
-}
-
-private fun switchLauncherIcon(context: Context, selectedAlias: String, allAliases: List<String>) {
-    runCatching {
-        val pm = context.packageManager
-        val pkg = context.packageName
-        allAliases.forEach { alias ->
-            val state = if (alias == selectedAlias) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }
-            pm.setComponentEnabledSetting(
-                ComponentName(pkg, "com.unidown.app.$alias"),
-                state,
-                PackageManager.DONT_KILL_APP
-            )
-        }
     }
 }

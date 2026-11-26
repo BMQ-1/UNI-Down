@@ -123,7 +123,8 @@ fun SearchScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && clipboardPromptEnabled && !screenPrivacyEnabled) {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                val primary = cm.primaryClip
+                val clip = if (primary != null && primary.itemCount > 0) primary.getItemAt(0)?.text?.toString().orEmpty() else ""
                 val found = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(clip)?.value
                 clipboardBannerUrl = if (!found.isNullOrBlank() && found != query && found != dismissedClipboardUrl) found else null
             }
@@ -317,7 +318,8 @@ fun SearchScreen(
                     OutlinedButton(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            val primary = cm.primaryClip
+                            val clip = if (primary != null && primary.itemCount > 0) primary.getItemAt(0)?.coerceToText(context)?.toString().orEmpty() else ""
                             if (clip.isNotBlank()) {
                                 query = clip
                             }

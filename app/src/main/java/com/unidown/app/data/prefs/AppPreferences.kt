@@ -110,6 +110,9 @@ class AppPreferences(context: Context) {
     private val _vaultLockEnabled = MutableStateFlow(sp.getBoolean("vault_lock_enabled", false))
     val vaultLockEnabled: StateFlow<Boolean> = _vaultLockEnabled.asStateFlow()
 
+    private val _appLockEnabled = MutableStateFlow(sp.getBoolean("app_lock_enabled", false))
+    val appLockEnabled: StateFlow<Boolean> = _appLockEnabled.asStateFlow()
+
     private val _vaultPinHash = MutableStateFlow(sp.getString("vault_pin_hash", "") ?: "")
     val vaultPinHash: StateFlow<String> = _vaultPinHash.asStateFlow()
 
@@ -125,7 +128,7 @@ class AppPreferences(context: Context) {
     private val _embedMetadata = MutableStateFlow(sp.getBoolean("embed_metadata", true))
     val embedMetadata: StateFlow<Boolean> = _embedMetadata.asStateFlow()
 
-    private val _clipboardPromptEnabled = MutableStateFlow(sp.getBoolean("clipboard_prompt_enabled", true))
+    private val _clipboardPromptEnabled = MutableStateFlow(sp.getBoolean("clipboard_prompt_enabled", false))
     val clipboardPromptEnabled: StateFlow<Boolean> = _clipboardPromptEnabled.asStateFlow()
 
     private val _searchHistoryEnabled = MutableStateFlow(sp.getBoolean("search_history_enabled", true))
@@ -297,6 +300,11 @@ class AppPreferences(context: Context) {
     fun setVaultLockEnabled(enabled: Boolean) {
         sp.edit().putBoolean("vault_lock_enabled", enabled).apply()
         _vaultLockEnabled.value = enabled
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        sp.edit().putBoolean("app_lock_enabled", enabled).apply()
+        _appLockEnabled.value = enabled
     }
 
     fun setVaultEncryptFiles(enabled: Boolean) {

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.unidown.app.engine.security.SecurityPrivacyHelper
+import com.unidown.app.engine.security.VaultAuthHelper
 import com.unidown.app.ui.downloads.DownloadsScreen
 import com.unidown.app.ui.folders.FoldersScreen
 import com.unidown.app.ui.search.SearchScreen
@@ -70,6 +72,40 @@ class MainActivity : AppCompatActivity() {
             val language by prefs.language.collectAsState()
             val onboardingDone by prefs.onboardingDone.collectAsState()
             val screenPrivacyEnabled by prefs.screenPrivacyEnabled.collectAsState()
+            val appLockEnabled by prefs.appLockEnabled.collectAsState()
+
+            var appUnlocked by remember { mutableStateOf(!prefs.appLockEnabled.value) }
+            var backgroundedAtMs by remember { mutableLongStateOf(0L) }
+            var showPinFallbackDialog by remember { mutableStateOf(false) }
+            var pinInput by remember { mutableStateOf("") }
+            var pinError by remember { mutableStateOf<String?>(null) }
+            var lockError by remember { mutableStateOf<String?>(null) }
+
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, appLockEnabled) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (!appLockEnabled) {
+                        appUnlocked = true
+                        return@LifecycleEventObserver
+                    }
+                    when (event) {
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                            if (!isChangingConfigurations) {
+                                backgroundedAtMs = SystemClock.elapsedRealtime()
+                            }
+                        }
+                        androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                            if (backgroundedAtMs > 0L && (SystemClock.elapsedRealtime() - backgroundedAtMs) > 10_000L) {
+                                appUnlocked = false
+                            }
+                            backgroundedAtMs = 0L
+                        }
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             LaunchedEffect(language) {
                 applyLocale(language)
@@ -85,8 +121,78 @@ class MainActivity : AppCompatActivity() {
                     showSplash = false
                 }
 
+                val triggerUnlock = {
+                    lockError = null
+                    VaultAuthHelper.authenticate(
+                        context = this@MainActivity,
+                        prefs = prefs,
+                        title = "Unlock UNI-Down",
+                        subtitle = "Verify your identity to continue",
+                        onAuthenticated = { appUnlocked = true },
+                        onRequestPinFallback = {
+                            pinInput = ""
+                            pinError = null
+                            showPinFallbackDialog = true
+                        },
+                        onError = { lockError = it }
+                    )
+                }
+
+                LaunchedEffect(appLockEnabled, appUnlocked, showSplash) {
+                    if (appLockEnabled && !appUnlocked && !showSplash) {
+                        triggerUnlock()
+                    }
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (!onboardingDone && !showSplash) {
+                    if (appLockEnabled && !appUnlocked && !showSplash) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = BrandTeal,
+                                    modifier = Modifier.size(64.dp)
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Text("UNI-Down is Locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    lockError ?: "Authenticate with biometrics or device credential to continue.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (lockError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(24.dp))
+                                Button(
+                                    onClick = triggerUnlock,
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Unlock")
+                                }
+                                if (prefs.hasVaultPin()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    TextButton(onClick = {
+                                        pinInput = ""
+                                        pinError = null
+                                        showPinFallbackDialog = true
+                                    }) {
+                                        Text("Use PIN Instead", color = BrandTeal)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (!onboardingDone && !showSplash) {
                         AppRundownOverlay(onFinish = {
                             prefs.setOnboardingDone(true)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -99,6 +205,46 @@ class MainActivity : AppCompatActivity() {
                             onClearSharedUrl = { incomingSharedUrl.value = null },
                             requestedTab = requestedTab.value,
                             onClearRequestedTab = { requestedTab.value = null }
+                        )
+                    }
+
+                    if (showPinFallbackDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showPinFallbackDialog = false },
+                            title = { Text("Enter Vault PIN") },
+                            text = {
+                                Column {
+                                    OutlinedTextField(
+                                        value = pinInput,
+                                        onValueChange = { pinInput = it; pinError = null },
+                                        label = { Text("PIN") },
+                                        singleLine = true,
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                    )
+                                    if (pinError != null) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(pinError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        if (prefs.verifyVaultPin(pinInput)) {
+                                            showPinFallbackDialog = false
+                                            appUnlocked = true
+                                        } else {
+                                            pinError = "Incorrect PIN"
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal)
+                                ) {
+                                    Text("Unlock")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showPinFallbackDialog = false }) { Text("Cancel") }
+                            }
                         )
                     }
 

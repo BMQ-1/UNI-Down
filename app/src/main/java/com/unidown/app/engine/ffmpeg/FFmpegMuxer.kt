@@ -1,11 +1,15 @@
 package com.unidown.app.engine.ffmpeg
 
 import com.arthenica.ffmpegkit.FFmpegKit
-import com.arthenica.ffmpegkit.FFmpegKitConfig
+import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import com.unidown.app.data.model.MediaMetadataInfo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -75,12 +79,46 @@ object FFmpegMuxer {
         return command to lastGeneratedOutput
     }
 
-    suspend fun runCommand(command: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val session = FFmpegKit.execute(command)
-        if (ReturnCode.isSuccess(session.returnCode)) {
+    private data class ProgressHook(val durationMs: Long, val onPercent: (Int) -> Unit)
+    private val progressHookLocal = ThreadLocal<ProgressHook?>()
+
+    suspend fun runCommand(
+        command: String,
+        isCancelled: (() -> Boolean)? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val hook = progressHookLocal.get()
+        val deferred = CompletableDeferred<FFmpegSession>()
+        val session = FFmpegKit.executeAsync(
+            command,
+            { completedSession -> deferred.complete(completedSession) },
+            null,
+            { stats ->
+                if (hook != null && hook.durationMs > 0L && stats.time > 0) {
+                    val pct = ((stats.time * 100L) / hook.durationMs).toInt().coerceIn(0, 99)
+                    hook.onPercent(pct)
+                }
+            }
+        )
+        val cancelWatcher = if (isCancelled != null) {
+            launch {
+                while (!deferred.isCompleted) {
+                    if (isCancelled()) {
+                        FFmpegKit.cancel(session.sessionId)
+                        break
+                    }
+                    delay(200)
+                }
+            }
+        } else null
+
+        val completed = deferred.await()
+        cancelWatcher?.cancel()
+        if (isCancelled?.invoke() == true) {
+            Result.failure(InterruptedException("Cancelled"))
+        } else if (ReturnCode.isSuccess(completed.returnCode)) {
             Result.success(Unit)
         } else {
-            val detail = extractFfmpegError(session.output) ?: session.failStackTrace ?: "FFmpeg failed"
+            val detail = extractFfmpegError(completed.output) ?: completed.failStackTrace ?: "FFmpeg failed"
             Result.failure(IllegalStateException(detail))
         }
     }
@@ -106,7 +144,8 @@ object FFmpegMuxer {
     suspend fun mergeVideoAndAudio(
         videoPath: String,
         audioPath: String,
-        outputPath: String
+        outputPath: String,
+        isCancelled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         val outFile = File(outputPath)
         outFile.parentFile?.mkdirs()
@@ -119,18 +158,20 @@ object FFmpegMuxer {
         if (!isWebmInput) {
             val audioCodec = if (audioExt in setOf("m4a", "aac", "mp4")) "copy" else "aac"
             val cmd = "-y -i \"${safeArg(videoPath)}\" -i \"${safeArg(audioPath)}\" -c:v copy -c:a $audioCodec -movflags +faststart -shortest \"${safeArg(outputPath)}\""
-            val first = runCommand(cmd)
+            val first = runCommand(cmd, isCancelled)
             if (first.isSuccess) return@withContext Result.success(outFile)
+            if (isCancelled?.invoke() == true) return@withContext Result.failure(InterruptedException("Cancelled"))
 
             // Retry without faststart/copy constraints
             val retryCmd = "-y -i \"${safeArg(videoPath)}\" -i \"${safeArg(audioPath)}\" -c:v copy -c:a aac -shortest \"${safeArg(outputPath)}\""
-            val second = runCommand(retryCmd)
+            val second = runCommand(retryCmd, isCancelled)
             if (second.isSuccess) return@withContext Result.success(outFile)
+            if (isCancelled?.invoke() == true) return@withContext Result.failure(InterruptedException("Cancelled"))
         }
 
         val mkvFile = File(outFile.parentFile, "${outFile.nameWithoutExtension}.mkv")
         val mkvCmd = "-y -i \"${safeArg(videoPath)}\" -i \"${safeArg(audioPath)}\" -c copy -shortest \"${safeArg(mkvFile.absolutePath)}\""
-        runCommand(mkvCmd).map { mkvFile }
+        runCommand(mkvCmd, isCancelled).map { mkvFile }
     }
 
     suspend fun downloadHlsToMp4(
@@ -260,7 +301,7 @@ object FFmpegMuxer {
             270 -> "transpose=2"
             else -> return@withContext Result.failure(IllegalArgumentException("Unsupported angle $degrees"))
         }
-        val cmd = "-y -i \"$inputPath\" -vf \"$filter\" -c:a copy \"$outputPath\""
+        val cmd = "-y -i \"${safeArg(inputPath)}\" -vf \"$filter\" -c:a copy \"${safeArg(outputPath)}\""
         runCommand(cmd).map { File(outputPath) }
     }
 
@@ -269,19 +310,19 @@ object FFmpegMuxer {
         outputPath: String,
         cropFilter: String // e.g. "crop=iw:ih*9/16" or "crop=min(iw\\,ih):min(iw\\,ih)"
     ): Result<File> = withContext(Dispatchers.IO) {
-        val cmd = "-y -i \"$inputPath\" -vf \"$cropFilter\" -c:a copy \"$outputPath\""
+        val cmd = "-y -i \"${safeArg(inputPath)}\" -vf \"${safeArg(cropFilter)}\" -c:a copy \"${safeArg(outputPath)}\""
         runCommand(cmd).map { File(outputPath) }
     }
 
     suspend fun muteVideo(inputPath: String, outputPath: String): Result<File> =
         withContext(Dispatchers.IO) {
-            val cmd = "-y -i \"$inputPath\" -c:v copy -an \"$outputPath\""
+            val cmd = "-y -i \"${safeArg(inputPath)}\" -c:v copy -an \"${safeArg(outputPath)}\""
             runCommand(cmd).map { File(outputPath) }
         }
 
     suspend fun extractAudioMp3(inputPath: String, outputPath: String): Result<File> =
         withContext(Dispatchers.IO) {
-            val cmd = "-y -i \"$inputPath\" -vn -acodec libmp3lame -q:a 2 \"$outputPath\""
+            val cmd = "-y -i \"${safeArg(inputPath)}\" -vn -acodec libmp3lame -q:a 2 \"${safeArg(outputPath)}\""
             runCommand(cmd).map { File(outputPath) }
         }
 
@@ -367,30 +408,44 @@ object FFmpegMuxer {
         }
     }
 
-    inline fun <T> withLiveFfmpegProgress(
+    suspend fun <T> withLiveFfmpegProgress(
         durationSec: Double?,
-        crossinline onPercent: (Int) -> Unit,
-        block: () -> T
+        onPercent: (Int) -> Unit,
+        block: suspend () -> T
     ): T {
         val durMs = ((durationSec ?: 0.0) * 1000.0).toLong()
-        FFmpegKitConfig.enableStatisticsCallback { stats ->
-            if (durMs > 0L && stats.time > 0) {
-                val pct = ((stats.time * 100L) / durMs).toInt().coerceIn(0, 99)
-                onPercent(pct)
-            }
-        }
-        return try {
+        return withContext(progressHookLocal.asContextElement(ProgressHook(durMs, onPercent))) {
             block()
-        } finally {
-            FFmpegKitConfig.enableStatisticsCallback(null)
         }
+    }
+
+    private fun buildAtempoChain(speed: Float): String {
+        val parts = mutableListOf<String>()
+        var rem = speed.coerceIn(0.25f, 8.0f)
+        while (rem > 2.0f) {
+            parts.add("atempo=2.0")
+            rem /= 2.0f
+        }
+        while (rem < 0.5f) {
+            parts.add("atempo=0.5")
+            rem /= 0.5f
+        }
+        parts.add(String.format(java.util.Locale.US, "atempo=%.4f", rem))
+        return parts.joinToString(",")
     }
 
     suspend fun changeVideoSpeed(inputPath: String, outputPath: String, speed: Float): Result<File> =
         withContext(Dispatchers.IO) {
-            val pts = 1.0f / speed
-            val atempo = speed.coerceIn(0.5f, 2.0f)
-            val cmd = "-y -i \"$inputPath\" -filter_complex \"[0:v]setpts=$pts*PTS[v];[0:a]atempo=$atempo[a]\" -map \"[v]\" -map \"[a]\" \"$outputPath\""
+            val safeSpeed = speed.coerceIn(0.25f, 8.0f)
+            val pts = 1.0f / safeSpeed
+            val meta = probeMedia(File(inputPath))
+            val hasAudio = !meta.audioCodec.isNullOrBlank()
+            val cmd = if (hasAudio) {
+                val atempoChain = buildAtempoChain(safeSpeed)
+                "-y -i \"${safeArg(inputPath)}\" -filter_complex \"[0:v]setpts=$pts*PTS[v];[0:a]$atempoChain[a]\" -map \"[v]\" -map \"[a]\" \"${safeArg(outputPath)}\""
+            } else {
+                "-y -i \"${safeArg(inputPath)}\" -vf \"setpts=$pts*PTS\" -an \"${safeArg(outputPath)}\""
+            }
             runCommand(cmd).map { File(outputPath) }
         }
 
@@ -402,7 +457,7 @@ object FFmpegMuxer {
         fps: Int = 12,
         width: Int = 480
     ): Result<File> = withContext(Dispatchers.IO) {
-        val cmd = "-y -ss $startSec -t $durationSec -i \"$inputPath\" -vf \"fps=$fps,scale=$width:-1:flags=lanczos\" \"$outputPath\""
+        val cmd = "-y -ss $startSec -t $durationSec -i \"${safeArg(inputPath)}\" -vf \"fps=$fps,scale=$width:-1:flags=lanczos\" \"${safeArg(outputPath)}\""
         runCommand(cmd).map { File(outputPath) }
     }
 

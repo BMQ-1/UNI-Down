@@ -79,7 +79,18 @@ private fun VideoEditorScreen(file: File, onBack: () -> Unit) {
         scope.launch {
             processing = true
             val outDir = file.parentFile ?: context.getExternalFilesDir(null)!!
-            val tmpSub = File(context.cacheDir, "picked_sub_${System.currentTimeMillis()}.srt")
+            val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+            val dispName = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull().orEmpty().lowercase()
+            val subExt = when {
+                dispName.endsWith(".vtt") || mime.contains("vtt") || uri.toString().lowercase().contains(".vtt") -> "vtt"
+                dispName.endsWith(".ass") || mime.contains("ass") -> "ass"
+                else -> "srt"
+            }
+            val tmpSub = File(context.cacheDir, "picked_sub_${System.currentTimeMillis()}.$subExt")
             val copyOk = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     tmpSub.outputStream().use { out -> input.copyTo(out) }

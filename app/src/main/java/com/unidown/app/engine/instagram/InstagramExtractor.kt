@@ -176,7 +176,7 @@ class InstagramExtractor(private val context: Context) {
             val postMatcher = POST_PATTERN.matcher(normalized)
             if (postMatcher.find()) {
                 val postType = postMatcher.group(1)
-                val code = postMatcher.group(2)?.take(11)
+                val code = postMatcher.group(2)
                 if (!postType.isNullOrBlank() && !code.isNullOrBlank()) {
                     return IgParsedInput(kind = IgUrlKind.POST, postType = postType, shortCode = code)
                 }
@@ -194,11 +194,12 @@ class InstagramExtractor(private val context: Context) {
         }
 
         fun shortcodeToMediaId(shortCode: String): String? {
-            var id = 0L
+            var id = java.math.BigInteger.ZERO
+            val sixtyFour = java.math.BigInteger.valueOf(64L)
             for (ch in shortCode) {
                 val idx = BASE64_ALPHABET.indexOf(ch)
                 if (idx < 0) return null
-                id = id * 64L + idx
+                id = id.multiply(sixtyFour).add(java.math.BigInteger.valueOf(idx.toLong()))
             }
             return id.toString()
         }
@@ -702,7 +703,16 @@ class InstagramExtractor(private val context: Context) {
             extraVars.forEach { put(it, false) }
         }
 
-        val csrf = cookieStore["www.instagram.com"]?.firstOrNull { it.name == "csrftoken" }?.value.orEmpty()
+        val csrf = cookieStore.entries
+            .filter { (host, _) ->
+                host.equals("www.instagram.com", ignoreCase = true) ||
+                    host.equals("instagram.com", ignoreCase = true) ||
+                    host.endsWith(".instagram.com", ignoreCase = true)
+            }
+            .flatMap { it.value }
+            .firstOrNull { it.name == "csrftoken" }
+            ?.value
+            .orEmpty()
         val lsd = cachedLsd.orEmpty()
 
         val form = FormBody.Builder()
@@ -884,28 +894,6 @@ class InstagramExtractor(private val context: Context) {
             is JSONArray -> {
                 for (i in 0 until node.length()) {
                     val found = findMediaNode(node.opt(i), targetId)
-                    if (found != null) return found
-                }
-            }
-        }
-        return null
-    }
-
-    private fun findReelsMediaNode(node: Any?): Any? {
-        when (node) {
-            is JSONObject -> {
-                if (node.has("xdt_api__v1__feed__reels_media")) {
-                    return node.opt("xdt_api__v1__feed__reels_media")
-                }
-                val keys = node.keys()
-                while (keys.hasNext()) {
-                    val found = findReelsMediaNode(node.opt(keys.next()))
-                    if (found != null) return found
-                }
-            }
-            is JSONArray -> {
-                for (i in 0 until node.length()) {
-                    val found = findReelsMediaNode(node.opt(i))
                     if (found != null) return found
                 }
             }

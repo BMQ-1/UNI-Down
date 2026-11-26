@@ -117,27 +117,42 @@ class HlsParallelDownloader(
             onMerging()
             outputMp4.parentFile?.mkdirs()
 
+            val combinedBytes = (initFile?.length() ?: 0L) + segmentFiles.sumOf { if (it.exists()) it.length() else 0L }
+            val usable = outputMp4.parentFile?.usableSpace ?: Long.MAX_VALUE
+            if (usable in 1L until (combinedBytes + 1_048_576L)) {
+                throw IllegalStateException("Not enough free storage space to merge HLS stream")
+            }
+
             if (initFile != null && initFile.exists()) {
-                // fMP4: binary concat init + segments into temp.mp4 then faststart remux
+                // fMP4: binary concat init + segments into temp.mp4 (deleting segments as we go) then faststart remux
                 val rawMp4 = File(tempDir, "combined.mp4")
                 FileOutputStream(rawMp4).use { out ->
                     initFile.inputStream().use { it.copyTo(out) }
+                    initFile.delete()
                     segmentFiles.forEach { seg ->
-                        if (seg.exists()) seg.inputStream().use { it.copyTo(out) }
+                        if (seg.exists()) {
+                            seg.inputStream().use { it.copyTo(out) }
+                            seg.delete()
+                        }
                     }
                 }
                 val cmd = "-y -i \"${rawMp4.absolutePath}\" -c copy -movflags +faststart \"${outputMp4.absolutePath}\""
-                FFmpegMuxer.runCommand(cmd).getOrThrow()
+                FFmpegMuxer.runCommand(cmd, isCancelled = isCancelled).getOrThrow()
+                rawMp4.delete()
             } else {
-                // MPEG-TS: binary concat all .ts segments then remux to clean MP4
+                // MPEG-TS: binary concat all .ts segments (deleting segments as we go) then remux to clean MP4
                 val combinedTs = File(tempDir, "combined.ts")
                 FileOutputStream(combinedTs).use { out ->
                     segmentFiles.forEach { seg ->
-                        if (seg.exists()) seg.inputStream().use { it.copyTo(out) }
+                        if (seg.exists()) {
+                            seg.inputStream().use { it.copyTo(out) }
+                            seg.delete()
+                        }
                     }
                 }
                 val cmd = "-y -i \"${combinedTs.absolutePath}\" -c copy -bsf:a aac_adtstoasc -movflags +faststart \"${outputMp4.absolutePath}\""
-                FFmpegMuxer.runCommand(cmd).getOrThrow()
+                FFmpegMuxer.runCommand(cmd, isCancelled = isCancelled).getOrThrow()
+                combinedTs.delete()
             }
 
             tempDir.deleteRecursively()

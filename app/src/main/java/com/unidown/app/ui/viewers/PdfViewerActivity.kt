@@ -9,9 +9,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -74,7 +76,10 @@ private fun PdfViewerScreen(file: File, onShare: () -> Unit, onBack: () -> Unit)
                 val list = mutableListOf<Bitmap>()
                 for (i in 0 until renderer.pageCount) {
                     renderer.openPage(i).use { page ->
-                        val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                        val scale = minOf(2f, 1440f / page.width.coerceAtLeast(1), 2048f / page.height.coerceAtLeast(1))
+                        val w = (page.width * scale).toInt().coerceAtLeast(1)
+                        val h = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(android.graphics.Color.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         list.add(bmp)
@@ -119,28 +124,38 @@ private fun PdfViewerScreen(file: File, onShare: () -> Unit, onBack: () -> Unit)
                 CircularProgressIndicator(color = BrandTeal)
             }
         } else {
-            LazyColumn(
+            val hScroll = rememberScrollState()
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .background(Color(0xFF1F1F26)),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .background(Color(0xFF1F1F26))
             ) {
-                itemsIndexed(pages) { index, bmp ->
-                    Surface(shape = RoundedCornerShape(8.dp), shadowElevation = 4.dp) {
-                        Column {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Page ${index + 1}",
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxWidth(zoom.coerceAtMost(1f)).aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
-                            )
-                            Text(
-                                "Page ${index + 1} / ${pages.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(6.dp)
-                            )
+                val pageWidth = (maxWidth * zoom - 24.dp).coerceAtLeast(120.dp)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(hScroll),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    itemsIndexed(pages) { index, bmp ->
+                        Surface(shape = RoundedCornerShape(8.dp), shadowElevation = 4.dp) {
+                            Column {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Page ${index + 1}",
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier
+                                        .width(pageWidth)
+                                        .aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
+                                )
+                                Text(
+                                    "Page ${index + 1} / ${pages.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(6.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -78,6 +78,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
 
         val startUrl = intent.getStringExtra(EXTRA_START_URL)?.takeIf { it.isNotBlank() }
         if (startUrl != null) currentUrl = startUrl
+        activePageUrl = currentUrl
 
         val cookieStore = SiteCookieStore(this)
         val igStore = InstagramSessionStore(this)
@@ -216,6 +217,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                             if (!url.isNullOrBlank()) {
                                                 currentUrl = url
                                                 urlInput = url
+                                                activePageUrl = url
                                             }
                                         }
 
@@ -231,7 +233,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                                 }
                                                 val ext = detectStreamExtension(reqUrl)
                                                 if (ext != null) {
-                                                    val ref = currentUrl
+                                                    val ref = activePageUrl
                                                     runOnUiThread {
                                                         if (sniffedStreams.none { it.url == reqUrl }) {
                                                             sniffedStreams.add(0, SniffedStream(reqUrl, ext, ref))
@@ -384,8 +386,17 @@ class SiteCookieLoginActivity : ComponentActivity() {
         finish()
     }
 
+    @Volatile
+    private var activePageUrl: String = ""
+
     override fun onDestroy() {
         scrubWebView(webViewRef)
+        runCatching {
+            val wv = webViewRef
+            webViewRef = null
+            (wv?.parent as? android.view.ViewGroup)?.removeView(wv)
+            wv?.destroy()
+        }
         super.onDestroy()
     }
 

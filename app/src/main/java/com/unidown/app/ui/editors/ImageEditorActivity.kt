@@ -132,23 +132,29 @@ private fun ImageEditorScreen(file: File, onShare: () -> Unit, onBack: () -> Uni
         val outBmp = src.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(outBmp)
 
-        if (canvasSize.width > 0 && canvasSize.height > 0) {
-            val scaleX = outBmp.width.toFloat() / canvasSize.width.toFloat()
-            val scaleY = outBmp.height.toFloat() / canvasSize.height.toFloat()
+        if (canvasSize.width > 0 && canvasSize.height > 0 && outBmp.width > 0 && outBmp.height > 0) {
+            val fitScale = minOf(
+                canvasSize.width.toFloat() / outBmp.width.toFloat(),
+                canvasSize.height.toFloat() / outBmp.height.toFloat()
+            ).coerceAtLeast(0.0001f)
+            val drawnW = outBmp.width * fitScale
+            val drawnH = outBmp.height * fitScale
+            val offsetX = (canvasSize.width - drawnW) / 2f
+            val offsetY = (canvasSize.height - drawnH) / 2f
             strokes.forEach { st ->
                 val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = st.color.toArgb()
-                    strokeWidth = 8f * scaleX
+                    strokeWidth = 8f / fitScale
                     style = Paint.Style.STROKE
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                 }
                 for (i in 0 until st.points.size - 1) {
                     canvas.drawLine(
-                        st.points[i].x * scaleX,
-                        st.points[i].y * scaleY,
-                        st.points[i + 1].x * scaleX,
-                        st.points[i + 1].y * scaleY,
+                        (st.points[i].x - offsetX) / fitScale,
+                        (st.points[i].y - offsetY) / fitScale,
+                        (st.points[i + 1].x - offsetX) / fitScale,
+                        (st.points[i + 1].y - offsetY) / fitScale,
                         p
                     )
                 }

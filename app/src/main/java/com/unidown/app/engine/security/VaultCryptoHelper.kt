@@ -3,6 +3,7 @@ package com.unidown.app.engine.security
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.unidown.app.engine.downloader.DownloadService
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -38,7 +39,7 @@ object VaultCryptoHelper {
     fun encryptIntoVault(source: File, vaultDir: File): File {
         vaultDir.mkdirs()
         val targetName = if (isEncryptedVaultFile(source)) source.name else "${source.name}$VAULT_EXT"
-        val dest = uniqueFile(vaultDir, targetName)
+        val dest = DownloadService.uniqueFile(vaultDir, targetName)
         val tmp = File(vaultDir, "${dest.name}.tmp")
         val key = getOrCreateKey()
         val buf = ByteArray(CHUNK_SIZE)
@@ -84,7 +85,7 @@ object VaultCryptoHelper {
     fun decryptFile(vaultFile: File, destDir: File, deleteSource: Boolean): File {
         destDir.mkdirs()
         val origName = displayName(vaultFile)
-        val dest = uniqueFile(destDir, origName)
+        val dest = DownloadService.uniqueFile(destDir, origName)
         val tmp = File(destDir, "${dest.name}.tmp")
         val key = getOrCreateKey()
 
@@ -158,20 +159,6 @@ object VaultCryptoHelper {
 
     fun clearEphemeralPreviewCache(context: Context) {
         runCatching { File(context.cacheDir, "vault_preview").deleteRecursively() }
-    }
-
-    private fun uniqueFile(dir: File, name: String): File {
-        var candidate = File(dir, name)
-        if (!candidate.exists()) return candidate
-        val dot = name.lastIndexOf('.')
-        val base = if (dot > 0) name.substring(0, dot) else name
-        val ext = if (dot > 0) name.substring(dot) else ""
-        var i = 1
-        while (candidate.exists()) {
-            candidate = File(dir, "${base}_($i)$ext")
-            i++
-        }
-        return candidate
     }
 
     private fun getOrCreateKey(): SecretKey {

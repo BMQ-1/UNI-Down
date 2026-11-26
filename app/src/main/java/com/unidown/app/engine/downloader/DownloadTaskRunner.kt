@@ -93,14 +93,14 @@ class DownloadTaskRunner(
                     }
                 )
                 res.getOrThrow()
-                finishSuccess(id, mp4File, onStatusUpdate)
+                finishSuccess(id, mp4File, isCancelled, onStatusUpdate)
             } else if (urls.size == 1 && (urls[0].url.contains(".mpd", ignoreCase = true) || urls[0].extension.equals("mpd", true))) {
                 val mp4File = if (finalFile.extension.equals("mp4", true)) finalFile else DownloadService.uniqueFile(targetDir, DownloadService.sanitizeFileName("${entity.fileName}.mp4"))
                 val mpdHeaders = enrichWithCookies(urls[0].url, entity.sourceUrl, urls[0].request?.headers.orEmpty())
                 dao.updateStatus(id, DownloadStatus.MERGING)
                 onStatusUpdate("Remuxing ${entity.title}…", -1)
                 FFmpegMuxer.downloadHlsToMp4(urls[0].url, mpdHeaders, mp4File.absolutePath).getOrThrow()
-                finishSuccess(id, mp4File, onStatusUpdate)
+                finishSuccess(id, mp4File, isCancelled, onStatusUpdate)
             } else if (urls.size <= 1) {
                 val u = urls.firstOrNull() ?: throw IllegalStateException("No download URL")
                 val reqHeaders = enrichWithCookies(u.url, entity.sourceUrl, u.request?.headers.orEmpty())
@@ -122,7 +122,7 @@ class DownloadTaskRunner(
                     onStatusUpdate(entity.title, pct)
                 }
                 res.getOrThrow()
-                finishSuccess(id, rawDest, onStatusUpdate)
+                finishSuccess(id, rawDest, isCancelled, onStatusUpdate)
             } else {
                 val tempDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "tmp_${entity.groupId}").apply { mkdirs() }
                 val totalParts = urls.size
@@ -172,18 +172,18 @@ class DownloadTaskRunner(
 
                 if (!commands.isNullOrEmpty()) {
                     val (cmd, genOut) = FFmpegMuxer.formatCommandTemplate(targetDir, commands[0], partFiles)
-                    FFmpegMuxer.runCommand(cmd).getOrThrow()
+                    FFmpegMuxer.runCommand(cmd, isCancelled = isCancelled).getOrThrow()
                     val merged = File(genOut)
                     val dest = if (merged.exists()) {
                         merged.renameTo(finalFile)
                         finalFile
                     } else finalFile
                     tempDir.deleteRecursively()
-                    finishSuccess(id, dest, onStatusUpdate)
+                    finishSuccess(id, dest, isCancelled, onStatusUpdate)
                 } else if (partFiles.size >= 2) {
-                    val mergedFile = FFmpegMuxer.mergeVideoAndAudio(partFiles[0], partFiles[1], finalFile.absolutePath).getOrThrow()
+                    val mergedFile = FFmpegMuxer.mergeVideoAndAudio(partFiles[0], partFiles[1], finalFile.absolutePath, isCancelled = isCancelled).getOrThrow()
                     tempDir.deleteRecursively()
-                    finishSuccess(id, mergedFile, onStatusUpdate)
+                    finishSuccess(id, mergedFile, isCancelled, onStatusUpdate)
                 }
             }
         } catch (t: Throwable) {
@@ -222,6 +222,7 @@ class DownloadTaskRunner(
     private suspend fun finishSuccess(
         id: Long,
         outputFile: File,
+        isCancelled: () -> Boolean = { false },
         onStatusUpdate: suspend (title: String, progress: Int) -> Unit
     ) {
         val prefs = UniDownApp.instance.prefs
@@ -268,7 +269,7 @@ class DownloadTaskRunner(
         if (entity != null && (entity.convertToMp3 || (finalOutput.extension.equals("m4a", true) && prefs.embedMetadata.value))) {
             dao.updateStatus(id, DownloadStatus.MERGING)
             onStatusUpdate("Tagging ${entity.title}…", -1)
-            val coverFile = downloadThumbnailForCover(entity.thumbnailUrl, entity.groupId)
+            val coverFile = downloadThumbnailForCover(entity.thumbnailUrl, entity.groupId, isCancelled)
             val targetExt = if (entity.convertToMp3) "mp3" else finalOutput.extension
             val targetDir = File(entity.targetDir).apply { mkdirs() }
             val taggedDest = DownloadService.uniqueFile(targetDir, DownloadService.sanitizeFileName("${entity.fileName}.$targetExt"))
@@ -297,7 +298,7 @@ class DownloadTaskRunner(
                 ?: tracks.firstOrNull { it.lang.startsWith(prefLang, ignoreCase = true) }
                 ?: tracks.firstOrNull()
             if (match != null) {
-                finalOutput = downloadAndAttachSubtitle(finalOutput, match.url, match.lang, match.ext, prefs.embedMetadata.value)
+                finalOutput = downloadAndAttachSubtitle(finalOutput, match.url, match.lang, match.ext, prefs.embedMetadata.value, isCancelled)
             }
         } else if (entity != null && !entity.subtitleUrl.isNullOrBlank() &&
             finalOutput.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov")
@@ -307,7 +308,8 @@ class DownloadTaskRunner(
                 entity.subtitleUrl,
                 entity.subtitleLang ?: "sub",
                 if (entity.subtitleUrl.contains("fmt=srt")) "srt" else "vtt",
-                prefs.embedMetadata.value
+                prefs.embedMetadata.value,
+                isCancelled
             )
         }
 
@@ -371,14 +373,18 @@ class DownloadTaskRunner(
         }
     }
 
-    private suspend fun downloadThumbnailForCover(thumbUrl: String?, groupId: Int): File? {
-        if (thumbUrl.isNullOrBlank()) return null
+    private suspend fun downloadThumbnailForCover(
+        thumbUrl: String?,
+        groupId: Int,
+        isCancelled: () -> Boolean = { false }
+    ): File? {
+        if (thumbUrl.isNullOrBlank() || isCancelled()) return null
         val dest = File(context.cacheDir, "cover_${groupId}.jpg")
         val res = downloader.downloadFile(
             url = thumbUrl,
             headers = emptyMap(),
             destFile = dest,
-            isCancelled = { false },
+            isCancelled = isCancelled,
             parallelChunks = 2
         ) { _, _, _, _ -> }
         return if (res.isSuccess && dest.exists() && dest.length() > 0L) dest else {
@@ -392,15 +398,17 @@ class DownloadTaskRunner(
         subUrl: String,
         lang: String,
         ext: String,
-        embedIntoVideo: Boolean
+        embedIntoVideo: Boolean,
+        isCancelled: () -> Boolean = { false }
     ): File {
+        if (isCancelled()) return videoFile
         val cleanExt = ext.lowercase().ifBlank { "srt" }
         val sidecar = File(videoFile.parentFile, "${videoFile.nameWithoutExtension}.$lang.$cleanExt")
         val dl = downloader.downloadFile(
             url = subUrl,
             headers = enrichWithCookies(subUrl, subUrl, emptyMap()),
             destFile = sidecar,
-            isCancelled = { false },
+            isCancelled = isCancelled,
             parallelChunks = 2
         ) { _, _, _, _ -> }
         if (dl.isFailure || !sidecar.exists() || sidecar.length() == 0L) return videoFile
@@ -424,14 +432,14 @@ class DownloadTaskRunner(
 
     private fun enrichWithCookies(
         targetUrl: String,
-        sourceUrl: String,
+        @Suppress("UNUSED_PARAMETER") sourceUrl: String,
         existingHeaders: Map<String, String>
     ): Map<String, String> {
         if (existingHeaders.keys.any { it.equals("Cookie", ignoreCase = true) }) {
             return existingHeaders
         }
         val store = SiteCookieStore(context.applicationContext)
-        val cookie = store.getCookieHeaderForUrl(targetUrl) ?: store.getCookieHeaderForUrl(sourceUrl)
+        val cookie = store.getCookieHeaderForUrl(targetUrl)
         return if (!cookie.isNullOrBlank()) {
             existingHeaders + ("Cookie" to cookie)
         } else {

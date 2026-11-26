@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 class HttpStatusException(val code: Int, message: String = "HTTP $code") : IllegalStateException(message)
+private class RangeIgnoredException : IllegalStateException("Server ignored Range header")
 
 /**
  * Clean-room parallel HTTP Range downloader inspired by `kelvin_downloader.ParallelFileDownloaderImpl`.
@@ -63,7 +64,13 @@ class ChunkedDownloader(
             if (!supportsRanges || totalLength <= MIN_CHUNK_SIZE * 2) {
                 downloadSequential(url, headers, destFile, totalLength, maxSpeedKbps, isCancelled, onProgress)
             } else {
-                downloadParallel(url, headers, destFile, totalLength, parallelChunks.coerceIn(2, 8), maxSpeedKbps, isCancelled, onProgress)
+                try {
+                    downloadParallel(url, headers, destFile, totalLength, parallelChunks.coerceIn(2, 8), maxSpeedKbps, isCancelled, onProgress)
+                } catch (_: RangeIgnoredException) {
+                    File("${destFile.absolutePath}.chunks").delete()
+                    destFile.delete()
+                    downloadSequential(url, headers, destFile, totalLength, maxSpeedKbps, isCancelled, onProgress)
+                }
             }
             if (isCancelled()) {
                 Result.failure(InterruptedException("Cancelled"))
@@ -123,63 +130,87 @@ class ChunkedDownloader(
         isCancelled: () -> Boolean,
         onProgress: suspend (Long, Long, Long, Long) -> Unit
     ) {
-        val existingBytes = if (destFile.exists()) destFile.length() else 0L
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
-        if (existingBytes > 0 && knownTotal > existingBytes) {
-            reqBuilder.header("Range", "bytes=$existingBytes-")
-        }
-
-        client.newCall(reqBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw HttpStatusException(resp.code)
-            val body = resp.body ?: throw IllegalStateException("Empty body")
-            val isAppend = resp.code == 206 && existingBytes > 0
-            val total = if (knownTotal > 0) knownTotal else (body.contentLength().takeIf { it > 0 }?.plus(if (isAppend) existingBytes else 0L) ?: -1L)
-
-            RandomAccessFile(destFile, "rw").use { raf ->
-                if (isAppend) raf.seek(existingBytes) else raf.setLength(0L)
-                var downloaded = if (isAppend) existingBytes else 0L
-                val buffer = ByteArray(128 * 1024)
-                var lastReportTime = System.currentTimeMillis()
-                var lastReportBytes = downloaded
-                var windowStart = System.currentTimeMillis()
-                var windowBytes = 0L
-
-                body.byteStream().use { input ->
-                    while (!isCancelled()) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        raf.write(buffer, 0, read)
-                        downloaded += read
-                        if (maxSpeedKbps > 0) {
-                            windowBytes += read
-                            val maxBps = maxSpeedKbps * 1024L
-                            val elapsedMs = (System.currentTimeMillis() - windowStart).coerceAtLeast(1L)
-                            val expectedMs = (windowBytes * 1000L) / maxBps
-                            if (expectedMs > elapsedMs) {
-                                delay((expectedMs - elapsedMs).coerceAtMost(500L))
-                            }
-                            if (elapsedMs >= 1000L) {
-                                windowStart = System.currentTimeMillis()
-                                windowBytes = 0L
-                            }
-                        }
-                        val now = System.currentTimeMillis()
-                        if (now - lastReportTime >= 400) {
-                            val dt = (now - lastReportTime).coerceAtLeast(1)
-                            val speed = ((downloaded - lastReportBytes) * 1000L) / dt
-                            val eta = if (total > downloaded && speed > 0) ((total - downloaded) * 1000L) / speed else -1L
-                            onProgress(downloaded, total, speed, eta)
-                            lastReportTime = now
-                            lastReportBytes = downloaded
-                        }
-                    }
-                }
-                onProgress(downloaded, total, 0L, 0L)
+        val initialExisting = if (destFile.exists()) destFile.length() else 0L
+        if (knownTotal > 0L) {
+            val remainingNeeded = (knownTotal - initialExisting).coerceAtLeast(0L)
+            val usable = destFile.parentFile?.usableSpace ?: Long.MAX_VALUE
+            if (usable in 1L until (remainingNeeded + 1_048_576L)) {
+                throw IllegalStateException("Not enough free storage space")
             }
         }
+
+        var attempt = 0
+        var lastError: Throwable? = null
+        while (attempt < MAX_RETRIES && !isCancelled()) {
+            try {
+                val existingBytes = if (destFile.exists()) destFile.length() else 0L
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                if (existingBytes > 0 && knownTotal > existingBytes) {
+                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                }
+
+                client.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) throw HttpStatusException(resp.code)
+                    val body = resp.body ?: throw IllegalStateException("Empty body")
+                    val isAppend = resp.code == 206 && existingBytes > 0
+                    val total = if (knownTotal > 0) knownTotal else (body.contentLength().takeIf { it > 0 }?.plus(if (isAppend) existingBytes else 0L) ?: -1L)
+
+                    RandomAccessFile(destFile, "rw").use { raf ->
+                        if (isAppend) raf.seek(existingBytes) else raf.setLength(0L)
+                        var downloaded = if (isAppend) existingBytes else 0L
+                        val buffer = ByteArray(128 * 1024)
+                        var lastReportTime = System.currentTimeMillis()
+                        var lastReportBytes = downloaded
+                        var windowStart = System.currentTimeMillis()
+                        var windowBytes = 0L
+
+                        body.byteStream().use { input ->
+                            while (!isCancelled()) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                raf.write(buffer, 0, read)
+                                downloaded += read
+                                if (maxSpeedKbps > 0) {
+                                    windowBytes += read
+                                    val maxBps = maxSpeedKbps * 1024L
+                                    val elapsedMs = (System.currentTimeMillis() - windowStart).coerceAtLeast(1L)
+                                    val expectedMs = (windowBytes * 1000L) / maxBps
+                                    if (expectedMs > elapsedMs) {
+                                        delay((expectedMs - elapsedMs).coerceAtMost(500L))
+                                    }
+                                    if (elapsedMs >= 1000L) {
+                                        windowStart = System.currentTimeMillis()
+                                        windowBytes = 0L
+                                    }
+                                }
+                                val now = System.currentTimeMillis()
+                                if (now - lastReportTime >= 400) {
+                                    val dt = (now - lastReportTime).coerceAtLeast(1)
+                                    val speed = ((downloaded - lastReportBytes) * 1000L) / dt
+                                    val eta = if (total > downloaded && speed > 0) ((total - downloaded) * 1000L) / speed else -1L
+                                    onProgress(downloaded, total, speed, eta)
+                                    lastReportTime = now
+                                    lastReportBytes = downloaded
+                                }
+                            }
+                        }
+                        onProgress(downloaded, total, 0L, 0L)
+                    }
+                }
+                return
+            } catch (t: Throwable) {
+                if (t is HttpStatusException && t.code in setOf(400, 401, 403, 404, 410)) {
+                    throw t
+                }
+                lastError = t
+                attempt++
+                delay(500L * attempt)
+            }
+        }
+        if (!isCancelled() && lastError != null) throw lastError
     }
 
     private suspend fun downloadParallel(
@@ -225,16 +256,19 @@ class ChunkedDownloader(
         val totalDownloaded = AtomicLong(initialDone)
         val startTime = System.currentTimeMillis()
 
+        val stateLock = Any()
         fun persistState() {
-            runCatching {
-                val lines = slices.indices.joinToString("\n") { i ->
-                    "${slices[i].first}:${sliceOffsets.get(i)}:${slices[i].third}"
-                }
-                val tmp = File("${stateFile.absolutePath}.tmp")
-                tmp.writeText(lines)
-                if (!tmp.renameTo(stateFile)) {
-                    stateFile.writeText(lines)
-                    tmp.delete()
+            synchronized(stateLock) {
+                runCatching {
+                    val lines = slices.indices.joinToString("\n") { i ->
+                        "${slices[i].first}:${sliceOffsets.get(i)}:${slices[i].third}"
+                    }
+                    val tmp = File("${stateFile.absolutePath}.tmp")
+                    tmp.writeText(lines)
+                    if (!tmp.renameTo(stateFile)) {
+                        stateFile.writeText(lines)
+                        tmp.delete()
+                    }
                 }
             }
         }
@@ -299,7 +333,8 @@ class ChunkedDownloader(
                 headers.forEach { (k, v) -> reqBuilder.header(k, v) }
 
                 client.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (!resp.isSuccessful) throw HttpStatusException(resp.code)
+                    if (resp.code == 200) throw RangeIgnoredException()
+                    if (resp.code != 206) throw HttpStatusException(resp.code)
                     val body = resp.body ?: throw IllegalStateException("Empty slice body")
                     RandomAccessFile(destFile, "rw").use { raf ->
                         raf.seek(offset)
@@ -333,6 +368,7 @@ class ChunkedDownloader(
                 }
                 return
             } catch (t: Throwable) {
+                if (t is RangeIgnoredException) throw t
                 lastError = t
                 attempt++
                 delay(500L * attempt)
