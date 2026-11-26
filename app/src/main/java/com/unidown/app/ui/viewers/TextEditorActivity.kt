@@ -22,6 +22,7 @@ import com.unidown.app.ui.common.FormatUtils
 import com.unidown.app.ui.theme.BrandTeal
 import com.unidown.app.ui.theme.UniDownTheme
 import com.unidown.app.R
+import kotlinx.coroutines.launch
 import java.io.File
 
 class TextEditorActivity : AppCompatActivity() {
@@ -71,12 +72,24 @@ private fun TextEditorScreen(file: File, onShare: () -> Unit, onBack: () -> Unit
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
+                    val scope = rememberCoroutineScope()
                     IconButton(onClick = { showSearch = !showSearch }) {
                         Icon(Icons.Rounded.Search, contentDescription = "Find")
                     }
                     IconButton(onClick = {
-                        file.writeText(text)
-                        Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { file.writeText(text) }
+                                .onSuccess {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                        Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                .onFailure { err ->
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                        Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                        }
                     }) {
                         Icon(Icons.Rounded.Save, contentDescription = stringResource(R.string.save), tint = BrandTeal)
                     }

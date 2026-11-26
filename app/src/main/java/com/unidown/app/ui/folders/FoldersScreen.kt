@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.unidown.app.engine.security.SecurityPrivacyHelper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -125,22 +126,6 @@ fun FoldersScreen() {
     val vaultLockEnabled by prefs.vaultLockEnabled.collectAsState()
     val vaultEncryptFiles by prefs.vaultEncryptFiles.collectAsState()
     val inSelectionMode = selectedPaths.isNotEmpty()
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                vaultUnlocked = false
-                previewMediaIndex = null
-                if (category == FileCategory.VAULT) {
-                    category = FileCategory.FOLDERS
-                }
-                VaultCryptoHelper.clearEphemeralPreviewCache(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     val previewableMedia = remember(files) {
         files.filter {
@@ -256,10 +241,14 @@ fun FoldersScreen() {
             scope.launch {
                 withContext(Dispatchers.IO) {
                     uris.forEach { uri ->
-                        val name = resolveUriDisplayName(context, uri) ?: "imported_${System.currentTimeMillis()}"
-                        val dest = File(currentDir, name)
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(dest).use { out -> input.copyTo(out) }
+                        val rawName = resolveUriDisplayName(context, uri)
+                        val safeName = rawName?.let { SecurityPrivacyHelper.isValidSingleSegmentName(it) }
+                            ?: "imported_${System.currentTimeMillis()}"
+                        val dest = repo.uniqueDestFile(currentDir, safeName)
+                        if (SecurityPrivacyHelper.isInsideDirectory(dest, currentDir)) {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                FileOutputStream(dest).use { out -> input.copyTo(out) }
+                            }
                         }
                     }
                 }
@@ -1210,6 +1199,7 @@ private fun AudioRecorderDialog(
     var isRecording by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var outFile by remember { mutableStateOf<File?>(null) }
+    val context = LocalContext.current
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1238,11 +1228,16 @@ private fun AudioRecorderDialog(
                 onClick = {
                     if (!isRecording) {
                         val f = File(outputDir, "Voice_${System.currentTimeMillis()}.m4a")
-                        val rec = repo.createMediaRecorder(f)
-                        rec.start()
-                        outFile = f
-                        recorder = rec
-                        isRecording = true
+                        runCatching {
+                            val rec = repo.createMediaRecorder(f)
+                            rec.start()
+                            outFile = f
+                            recorder = rec
+                            isRecording = true
+                        }.onFailure { err ->
+                            runCatching { f.delete() }
+                            Toast.makeText(context, err.message ?: "Unable to start recorder", Toast.LENGTH_SHORT).show()
+                        }
                     } else {
                         runCatching { recorder?.stop() }
                         runCatching { recorder?.release() }

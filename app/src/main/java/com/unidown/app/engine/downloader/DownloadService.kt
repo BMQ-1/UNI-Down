@@ -44,7 +44,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.UUID
@@ -54,10 +57,13 @@ import java.util.concurrent.atomic.AtomicLongArray
 
 class DownloadService : Service() {
 
+    private enum class CancelReason { PAUSE, CANCEL }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val taskRunner by lazy { DownloadTaskRunner(applicationContext) }
     private val activeJobs = ConcurrentHashMap<Long, Job>()
-    private val cancelledFlags = ConcurrentHashMap<Long, Boolean>()
+    private val cancelReasons = ConcurrentHashMap<Long, CancelReason>()
+    private val queueMutex = Mutex()
     private val bypassWifiOnceIds = ConcurrentHashMap.newKeySet<Long>()
     private val quickExtractSemaphore = Semaphore(2)
     private val pendingQuickExtracts = AtomicInteger(0)
@@ -70,25 +76,44 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        activeJobs.keys.forEach { pauseTask(it) }
+        val activeIds = activeJobs.keys.toList()
+        activeIds.forEach { id ->
+            cancelReasons[id] = CancelReason.PAUSE
+            cancelItemNotification(id)
+        }
+        runBlocking(Dispatchers.IO) {
+            val dao = UniDownApp.instance.database.downloadDao()
+            activeIds.forEach { id ->
+                runCatching { dao.updateStatus(id, DownloadStatus.PAUSED, "Timed out; tap Resume to continue") }
+            }
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIF_ID, buildSummaryNotification("UNI-Down"))
         when (intent?.action) {
             ACTION_START_QUEUE -> {
                 val id = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
                 if (id > 0) {
-                    val cap = UniDownApp.instance.prefs.maxConcurrentDownloads.value
-                    if (activeJobs.size < cap) startDownloadTask(id) else processQueue()
+                    scope.launch {
+                        queueMutex.withLock {
+                            val cap = UniDownApp.instance.prefs.maxConcurrentDownloads.value
+                            if (activeJobs.size < cap) startDownloadTaskLocked(id) else startNextQueuedIfRoomLocked()
+                        }
+                    }
                 }
             }
             ACTION_FORCE_START_NO_WIFI -> {
                 val id = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
                 if (id > 0) {
                     bypassWifiOnceIds.add(id)
-                    startDownloadTask(id)
+                    scope.launch {
+                        queueMutex.withLock {
+                            startDownloadTaskLocked(id)
+                        }
+                    }
                 }
             }
             ACTION_PROCESS_QUEUE -> processQueue()
@@ -156,9 +181,9 @@ class DownloadService : Service() {
         }
     }
 
-    private fun startDownloadTask(id: Long) {
+    private fun startDownloadTaskLocked(id: Long) {
         if (activeJobs.containsKey(id)) return
-        cancelledFlags[id] = false
+        cancelReasons.remove(id)
         startForeground(NOTIF_ID, buildSummaryNotification("Downloading…"))
 
         val job = scope.launch {
@@ -186,16 +211,20 @@ class DownloadService : Service() {
                 }
                 taskRunner.runTask(
                     id = id,
-                    isCancelled = { cancelledFlags[id] == true },
+                    isCancelled = { cancelReasons.containsKey(id) },
+                    isExplicitCancel = { cancelReasons[id] == CancelReason.CANCEL },
                     onStatusUpdate = { title, pct -> updateItemNotification(id, title, pct) }
                 )
             } finally {
-                activeJobs.remove(id)
-                cancelItemNotification(id)
-                val startedNext = startNextQueuedIfRoom()
-                if (activeJobs.isEmpty() && !startedNext && pendingQuickExtracts.get() == 0) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                queueMutex.withLock {
+                    activeJobs.remove(id)
+                    cancelReasons.remove(id)
+                    cancelItemNotification(id)
+                    val startedNext = startNextQueuedIfRoomLocked()
+                    if (activeJobs.isEmpty() && !startedNext && pendingQuickExtracts.get() == 0) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                 }
             }
         }
@@ -204,22 +233,25 @@ class DownloadService : Service() {
 
     private fun processQueue() {
         scope.launch {
-            val started = startNextQueuedIfRoom()
-            if (activeJobs.isEmpty() && !started) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            queueMutex.withLock {
+                val started = startNextQueuedIfRoomLocked()
+                if (activeJobs.isEmpty() && !started && pendingQuickExtracts.get() == 0) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
         }
     }
 
-    private suspend fun startNextQueuedIfRoom(): Boolean {
+    private suspend fun startNextQueuedIfRoomLocked(): Boolean {
         val cap = UniDownApp.instance.prefs.maxConcurrentDownloads.value
         val dao = UniDownApp.instance.database.downloadDao()
         var startedAny = false
         while (activeJobs.size < cap) {
             val next = dao.getNextQueued() ?: break
             if (activeJobs.containsKey(next.id)) break
-            startDownloadTask(next.id)
+            dao.updateStatus(next.id, DownloadStatus.DOWNLOADING)
+            startDownloadTaskLocked(next.id)
             startedAny = true
         }
         return startedAny
@@ -234,7 +266,7 @@ class DownloadService : Service() {
     }
 
     private fun pauseTask(id: Long) {
-        cancelledFlags[id] = true
+        cancelReasons[id] = CancelReason.PAUSE
         cancelItemNotification(id)
         scope.launch {
             UniDownApp.instance.database.downloadDao().updateStatus(id, DownloadStatus.PAUSED)
@@ -242,7 +274,7 @@ class DownloadService : Service() {
     }
 
     private fun cancelTask(id: Long) {
-        cancelledFlags[id] = true
+        cancelReasons[id] = CancelReason.CANCEL
         cancelItemNotification(id)
         scope.launch {
             val dao = UniDownApp.instance.database.downloadDao()
@@ -409,7 +441,7 @@ class DownloadService : Service() {
                 site = info.site
             )
             val groupId = UUID.randomUUID().toString().hashCode()
-            val outFile = File(dir, "$safeName.$finalExt")
+            val outFile = uniqueFile(dir, "$safeName.$finalExt")
 
             val entity = DownloadEntity(
                 groupId = groupId,
@@ -467,11 +499,9 @@ class DownloadService : Service() {
                 running.pauseTask(id)
                 return
             }
-            val intent = Intent(context, DownloadService::class.java).apply {
-                action = ACTION_PAUSE
-                putExtra(EXTRA_DOWNLOAD_ID, id)
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { UniDownApp.instance.database.downloadDao().updateStatus(id, DownloadStatus.PAUSED) }
             }
-            runCatching { context.startForegroundService(intent) }
         }
 
         fun cancelById(context: Context, id: Long) {
@@ -480,11 +510,18 @@ class DownloadService : Service() {
                 running.cancelTask(id)
                 return
             }
-            val intent = Intent(context, DownloadService::class.java).apply {
-                action = ACTION_CANCEL
-                putExtra(EXTRA_DOWNLOAD_ID, id)
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching {
+                    val dao = UniDownApp.instance.database.downloadDao()
+                    val entity = dao.getById(id)
+                    dao.updateStatus(id, DownloadStatus.CANCELLED)
+                    if (entity != null) {
+                        File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "tmp_${entity.groupId}").deleteRecursively()
+                        File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "tmp_hls_${entity.groupId}").deleteRecursively()
+                        File("${entity.outputFilePath}.chunks").delete()
+                    }
+                }
             }
-            runCatching { context.startForegroundService(intent) }
         }
 
         fun sanitizeFileName(name: String): String {

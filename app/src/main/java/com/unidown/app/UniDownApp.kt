@@ -33,6 +33,7 @@ class UniDownApp : Application() {
         LauncherIconHelper.syncOnStartup(this, prefs.activeIconAlias.value)
         SecurityPrivacyHelper.syncNoMediaFile(this, prefs.hideFromGallery.value && !prefs.autoSaveGallery.value)
         appScope.launch {
+            runCatching { com.unidown.app.engine.security.VaultCryptoHelper.clearEphemeralPreviewCache(this@UniDownApp) }
             runCatching { database.downloadDao().resetOrphanedActiveToPaused() }
             runCatching { FileManagerRepository(this@UniDownApp).purgeExpiredTrash(maxAgeDays = 30) }
         }

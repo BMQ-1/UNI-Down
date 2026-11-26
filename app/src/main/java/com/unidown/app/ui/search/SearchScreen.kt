@@ -74,6 +74,16 @@ import com.unidown.app.R
 import kotlinx.coroutines.launch
 import java.io.File
 
+private data class PendingAskRequest(
+    val info: DownloadInfoModel,
+    val link: MediaLink,
+    val subtitleUrl: String?,
+    val subtitleLang: String?,
+    val saveToVault: Boolean,
+    val clipStartSec: Double?,
+    val clipEndSec: Double?
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
@@ -106,7 +116,7 @@ fun SearchScreen(
     var needsCookieUrl by remember { mutableStateOf<String?>(null) }
     var extractedInfo by remember { mutableStateOf<DownloadInfoModel?>(null) }
     var profileBrowserUser by remember { mutableStateOf<String?>(null) }
-    var pendingAskLink by remember { mutableStateOf<Pair<DownloadInfoModel, MediaLink>?>(null) }
+    var pendingAskLink by remember { mutableStateOf<PendingAskRequest?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, clipboardPromptEnabled, screenPrivacyEnabled) {
@@ -883,13 +893,21 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
+                                    val sSec = if (showClipInputs) com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(clipStartText) else null
+                                    val eSec = if (showClipInputs) com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(clipEndText) else null
                                     if (pathMode == DownloadPathMode.BY_ASKING_ME) {
-                                        pendingAskLink = info to link
+                                        pendingAskLink = PendingAskRequest(
+                                            info = info,
+                                            link = link,
+                                            subtitleUrl = selectedSub?.url,
+                                            subtitleLang = selectedSub?.lang,
+                                            saveToVault = saveToVault,
+                                            clipStartSec = sSec,
+                                            clipEndSec = eSec
+                                        )
                                         extractedInfo = null
                                     } else {
                                         scope.launch {
-                                            val sSec = if (showClipInputs) com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(clipStartText) else null
-                                            val eSec = if (showClipInputs) com.unidown.app.ui.share.ShareSheetActivity.parseTimestampToSec(clipEndText) else null
                                             DownloadService.enqueue(
                                                 context,
                                                 info,
@@ -948,7 +966,7 @@ fun SearchScreen(
     }
 
     // "Ask Me" Folder Picker Dialog
-    pendingAskLink?.let { (info, link) ->
+    pendingAskLink?.let { req ->
         val rootDir = remember { File(context.getExternalFilesDir(null), "UniDownFiles").apply { mkdirs() } }
         val folders = remember(rootDir) {
             listOf(rootDir) + rootDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
@@ -967,7 +985,17 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     scope.launch {
-                                        DownloadService.enqueue(context, info, link, folder)
+                                        DownloadService.enqueue(
+                                            context = context,
+                                            info = req.info,
+                                            link = req.link,
+                                            customTargetDir = folder,
+                                            subtitleUrl = req.subtitleUrl,
+                                            subtitleLang = req.subtitleLang,
+                                            saveToVault = req.saveToVault,
+                                            clipStartSec = req.clipStartSec,
+                                            clipEndSec = req.clipEndSec
+                                        )
                                         Toast.makeText(context, R.string.link_added, Toast.LENGTH_SHORT).show()
                                         pendingAskLink = null
                                         onNavigateToDownloads()

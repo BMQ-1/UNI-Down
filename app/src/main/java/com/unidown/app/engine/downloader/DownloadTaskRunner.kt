@@ -41,6 +41,7 @@ class DownloadTaskRunner(
     suspend fun runTask(
         id: Long,
         isCancelled: () -> Boolean,
+        isExplicitCancel: () -> Boolean = { false },
         onStatusUpdate: suspend (title: String, progress: Int) -> Unit
     ) {
         val dao = UniDownApp.instance.database.downloadDao()
@@ -187,9 +188,11 @@ class DownloadTaskRunner(
             }
         } catch (t: Throwable) {
             if (isCancelled()) {
-                val current = dao.getById(id)
-                if (current != null && current.status != DownloadStatus.CANCELLED) {
-                    dao.updateStatus(id, DownloadStatus.PAUSED)
+                if (!isExplicitCancel()) {
+                    val current = dao.getById(id)
+                    if (current != null && current.status != DownloadStatus.CANCELLED) {
+                        dao.updateStatus(id, DownloadStatus.PAUSED)
+                    }
                 }
             } else {
                 val isExpiredUrl = (t is HttpStatusException && (t.code == 403 || t.code == 410)) ||
@@ -202,7 +205,12 @@ class DownloadTaskRunner(
                     val freshLink = fresh?.let { DownloadService.selectPreferredLink(it.links, entity.quality) }
                     if (freshLink != null && freshLink.urls.isNotEmpty()) {
                         dao.update(entity.copy(urlsJson = gson.toJson(freshLink.urls), status = DownloadStatus.QUEUED, errorMessage = null))
-                        runTask(id, isCancelled, onStatusUpdate)
+                        runTask(
+                            id = id,
+                            isCancelled = isCancelled,
+                            isExplicitCancel = isExplicitCancel,
+                            onStatusUpdate = onStatusUpdate
+                        )
                         return
                     }
                 }
@@ -332,10 +340,10 @@ class DownloadTaskRunner(
         if (entity?.saveToVault == true) {
             val vaultDir = FileManagerRepository(context.applicationContext).vaultDir
             val vaulted = if (prefs.vaultEncryptFiles.value) {
-                runCatching { VaultCryptoHelper.encryptIntoVault(finalOutput, vaultDir) }.getOrDefault(finalOutput)
+                VaultCryptoHelper.encryptIntoVault(finalOutput, vaultDir)
             } else {
                 val dest = DownloadService.uniqueFile(vaultDir.apply { mkdirs() }, finalOutput.name)
-                if (finalOutput.renameTo(dest)) dest else finalOutput
+                if (finalOutput.renameTo(dest)) dest else throw IllegalStateException("Failed to move file into Vault")
             }
             finalOutput = vaulted
             dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, finalOutput.length())

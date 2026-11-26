@@ -41,6 +41,8 @@ object SecurityPrivacyHelper {
         val appData = runCatching { context.filesDir.parentFile?.toPath()?.toAbsolutePath()?.normalize() }.getOrNull()
         val filesNorm = context.filesDir.toPath().toAbsolutePath().normalize()
         val cacheNorm = context.cacheDir.toPath().toAbsolutePath().normalize()
+        val vaultPreviewNorm = cacheNorm.resolve("vault_preview")
+        if (norm.startsWith(vaultPreviewNorm)) return true
         if (norm.startsWith(filesNorm) || norm.startsWith(cacheNorm)) return false
         if (appData != null) {
             val sharedPrefs = appData.resolve("shared_prefs")

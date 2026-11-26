@@ -55,6 +55,7 @@ import com.unidown.app.ui.common.FormatUtils
 import com.unidown.app.ui.theme.BrandTeal
 import com.unidown.app.ui.theme.UniDownTheme
 import com.unidown.app.R
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 
@@ -104,6 +105,7 @@ private data class TextOverlay(val text: String, val fontAsset: String?, val col
 @Composable
 private fun ImageEditorScreen(file: File, onShare: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val baseBitmap = remember(file.absolutePath) { decodeSampledWithExif(file, maxDim = 2048) }
 
     var selectedFilter by remember { mutableStateOf(ImageFilter.ORIGINAL) }
@@ -165,13 +167,25 @@ private fun ImageEditorScreen(file: File, onShare: () -> Unit, onBack: () -> Uni
             canvas.drawText(ov.text, outBmp.width / 2f, outBmp.height * 0.85f, paint)
         }
 
-        val outFile = File(file.parentFile, "${file.nameWithoutExtension}_edited_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(outFile).use { outBmp.compress(Bitmap.CompressFormat.JPEG, 94, it) }
-        val prefs = UniDownApp.instance.prefs
-        if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
-            PublicMediaExporter.exportToDevice(context, outFile, prefs.publicFolderName.value)
+        val parentDir = file.parentFile ?: context.getExternalFilesDir(null)
+        val outFile = File(parentDir, "${file.nameWithoutExtension}_edited_${System.currentTimeMillis()}.jpg")
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                FileOutputStream(outFile).use { outBmp.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                val prefs = UniDownApp.instance.prefs
+                if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
+                    PublicMediaExporter.exportToDevice(context, outFile, prefs.publicFolderName.value)
+                }
+            }.onSuccess {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    Toast.makeText(context, "Saved: ${outFile.name}", Toast.LENGTH_LONG).show()
+                }
+            }.onFailure { err ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
-        Toast.makeText(context, "Saved: ${outFile.name}", Toast.LENGTH_LONG).show()
     }
 
     Scaffold(
