@@ -138,7 +138,7 @@ object FFmpegMuxer {
         return meaningful.takeLast(4).joinToString(" | ").takeIf { it.isNotBlank() }
     }
 
-    private fun safeArg(raw: String): String =
+    internal fun safeArg(raw: String): String =
         raw.replace("\r", "").replace("\n", "").replace("\"", "")
 
     suspend fun mergeVideoAndAudio(
@@ -419,7 +419,7 @@ object FFmpegMuxer {
         }
     }
 
-    private fun buildAtempoChain(speed: Float): String {
+    internal fun buildAtempoChain(speed: Float): String {
         val parts = mutableListOf<String>()
         var rem = speed.coerceIn(0.25f, 8.0f)
         while (rem > 2.0f) {
