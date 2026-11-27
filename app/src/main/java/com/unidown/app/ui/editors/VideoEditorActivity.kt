@@ -200,7 +200,7 @@ private fun VideoEditorScreen(file: File, onBack: () -> Unit) {
                     VideoTool.SPEED to "Speed",
                     VideoTool.GIF to "To GIF",
                     VideoTool.AUDIO to "Audio",
-                    VideoTool.SUBTITLES to "Add SRT"
+                    VideoTool.SUBTITLES to "Subtitles"
                 )
                 items(tools) { (tool, name) ->
                     FilterChip(
@@ -246,9 +246,9 @@ private fun VideoEditorScreen(file: File, onBack: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(
                                     "1:1" to "crop=min(iw\\,ih):min(iw\\,ih)",
-                                    "16:9" to "crop=iw:iw*9/16",
-                                    "9:16" to "crop=ih*9/16:ih",
-                                    "4:3" to "crop=iw:iw*3/4"
+                                    "16:9" to "crop=min(iw\\,ih*16/9):min(ih\\,iw*9/16)",
+                                    "9:16" to "crop=min(iw\\,ih*9/16):min(ih\\,iw*16/9)",
+                                    "4:3" to "crop=min(iw\\,ih*4/3):min(ih\\,iw*3/4)"
                                 ).forEach { (label, filter) ->
                                     Button(
                                         onClick = {

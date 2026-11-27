@@ -43,7 +43,7 @@ import com.unidown.app.ui.theme.ErrorRed
 import kotlinx.coroutines.launch
 
 /**
- * Interactive Instagram Profile & Stories browser modeled on InstaDownload 3.1.0-stories:
+ * Interactive Instagram Profile & Stories browser:
  * lets users browse profile grids, filter by Photos/Videos/Carousels/caption,
  * grab the profile avatar or active Stories, and batch-download selected posts.
  */

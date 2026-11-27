@@ -198,7 +198,8 @@
         <activity
             android:name="com.unidown.app.ui.security.SiteCookieLoginActivity"
             android:configChanges="orientation|screenSize|uiMode"
-            android:exported="false" />
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="com.unidown.app.ui.share.ShareSheetActivity"
