@@ -44,13 +44,13 @@ class AppPreferences(context: Context) {
     )
     val downloadPathMode: StateFlow<DownloadPathMode> = _downloadPathMode.asStateFlow()
 
-    private val _autoSaveGallery = MutableStateFlow(sp.getBoolean("auto_save_to_gallery", false))
+    private val _autoSaveGallery = MutableStateFlow(sp.getBoolean("auto_save_to_gallery", true))
     val autoSaveGallery: StateFlow<Boolean> = _autoSaveGallery.asStateFlow()
 
     private val _parallelConnections = MutableStateFlow(sp.getInt("parallel_connections", 6).coerceIn(2, 8))
     val parallelConnections: StateFlow<Int> = _parallelConnections.asStateFlow()
 
-    private val _maxConcurrentDownloads = MutableStateFlow(sp.getInt("max_concurrent_downloads", 1).coerceIn(1, 4))
+    private val _maxConcurrentDownloads = MutableStateFlow(sp.getInt("max_concurrent_downloads", 2).coerceIn(1, 4))
     val maxConcurrentDownloads: StateFlow<Int> = _maxConcurrentDownloads.asStateFlow()
 
     private val _preferredQuality = MutableStateFlow(sp.getString("preferred_quality", "BEST") ?: "BEST")
@@ -163,6 +163,9 @@ class AppPreferences(context: Context) {
 
     private val _splitChaptersEnabled = MutableStateFlow(sp.getBoolean("split_chapters_enabled", false))
     val splitChaptersEnabled: StateFlow<Boolean> = _splitChaptersEnabled.asStateFlow()
+
+    private val _lastOpenedTab = MutableStateFlow(sp.getString("last_opened_tab", "SEARCH") ?: "SEARCH")
+    val lastOpenedTab: StateFlow<String> = _lastOpenedTab.asStateFlow()
 
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
@@ -385,6 +388,11 @@ class AppPreferences(context: Context) {
     fun setSplitChaptersEnabled(enabled: Boolean) {
         sp.edit().putBoolean("split_chapters_enabled", enabled).apply()
         _splitChaptersEnabled.value = enabled
+    }
+
+    fun setLastOpenedTab(tabName: String) {
+        sp.edit().putString("last_opened_tab", tabName).apply()
+        _lastOpenedTab.value = tabName
     }
 
     fun addSearchHistory(url: String) {

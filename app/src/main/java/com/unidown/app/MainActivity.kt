@@ -298,7 +298,16 @@ private fun MainShell(
     requestedTab: MainTab? = null,
     onClearRequestedTab: () -> Unit = {}
 ) {
-    var currentTab by remember { mutableStateOf(MainTab.SEARCH) }
+    val prefs = UniDownApp.instance.prefs
+    var currentTab by remember {
+        mutableStateOf(
+            runCatching { MainTab.valueOf(prefs.lastOpenedTab.value) }.getOrDefault(MainTab.SEARCH)
+        )
+    }
+
+    LaunchedEffect(currentTab) {
+        prefs.setLastOpenedTab(currentTab.name)
+    }
 
     LaunchedEffect(sharedUrl) {
         if (!sharedUrl.isNullOrBlank()) currentTab = MainTab.SEARCH

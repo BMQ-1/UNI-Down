@@ -111,9 +111,10 @@ class SiteCookieLoginActivity : ComponentActivity() {
     private inner class DomStreamBridge {
         @JavascriptInterface
         fun onMediaFound(rawUrl: String?, pageTitle: String?) {
-            val url = rawUrl?.trim().orEmpty()
+            val url = normalizeSniffedUrl(rawUrl?.trim().orEmpty())
             if (url.isBlank() || url.startsWith("blob:", true) || url.startsWith("data:", true)) return
-            val ext = detectStreamExtension(url) ?: "mp4"
+            if (isMediaSegmentUrl(url)) return
+            val ext = detectStreamExtension(url) ?: return
             val title = pageTitle?.trim().orEmpty().ifBlank { activePageTitle }
             val ref = activePageUrl
             runOnUiThread {
@@ -464,6 +465,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
                                     mediaPlaybackRequiresUserGesture = false
+                                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                     userAgentString = activeUserAgent
                                     allowFileAccess = false
                                     allowContentAccess = false
@@ -500,6 +502,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                             currentUrl = url
                                             activePageUrl = url
                                         }
+                                        view?.evaluateJavascript(DOM_SNIFF_JS, null)
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
@@ -523,12 +526,20 @@ class SiteCookieLoginActivity : ComponentActivity() {
                                             if (AD_BLOCK_HOSTS.any { host == it || host.endsWith(".$it") }) {
                                                 return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                                             }
-                                            val ext = detectStreamExtension(reqUrl)
-                                            if (ext != null && !isMediaSegmentUrl(reqUrl)) {
+                                            val accept = request.requestHeaders?.entries
+                                                ?.firstOrNull { it.key.equals("Accept", ignoreCase = true) }
+                                                ?.value?.lowercase().orEmpty()
+                                            val normalizedUrl = normalizeSniffedUrl(reqUrl)
+                                            val ext = detectStreamExtension(normalizedUrl) ?: when {
+                                                accept.contains("mpegurl") -> "m3u8"
+                                                accept.contains("dash+xml") -> "mpd"
+                                                else -> null
+                                            }
+                                            if (ext != null && !isMediaSegmentUrl(normalizedUrl)) {
                                                 val ref = activePageUrl
                                                 val title = activePageTitle
                                                 runOnUiThread {
-                                                    addStreamIfNew(SniffedStream(reqUrl, ext, ref, title))
+                                                    addStreamIfNew(SniffedStream(normalizedUrl, ext, ref, title))
                                                 }
                                             }
                                         }
@@ -690,11 +701,18 @@ class SiteCookieLoginActivity : ComponentActivity() {
         }
     }
 
+    private fun normalizeSniffedUrl(url: String): String {
+        if (url.contains("videoplayback", ignoreCase = true) && url.contains("range=", ignoreCase = true)) {
+            return url.replace(Regex("[?&]range=[^&]*"), "").replace("?&", "?").trimEnd('?', '&')
+        }
+        return url
+    }
+
     private fun isMediaSegmentUrl(url: String): Boolean {
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         return clean.endsWith(".ts") ||
             clean.endsWith(".m4s") ||
-            clean.endsWith(".aac") && clean.contains("seg") ||
+            (clean.endsWith(".aac") && clean.contains("seg")) ||
             clean.contains("/seg-") ||
             clean.contains("/chunk-") ||
             clean.contains("/frag-") ||
@@ -705,18 +723,16 @@ class SiteCookieLoginActivity : ComponentActivity() {
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         val lower = url.lowercase()
         return when {
-            clean.endsWith(".m3u8") || lower.contains(".m3u8?") -> "m3u8"
-            clean.endsWith(".mpd") || lower.contains(".mpd?") -> "mpd"
-            clean.endsWith(".mp4") -> "mp4"
-            clean.endsWith(".webm") -> "webm"
+            clean.endsWith(".m3u8") || lower.contains(".m3u8?") || lower.contains(".m3u8&") || lower.contains("format=m3u8") -> "m3u8"
+            clean.endsWith(".mpd") || lower.contains(".mpd?") || lower.contains(".mpd&") || lower.contains("format=mpd") -> "mpd"
+            clean.endsWith(".mp4") || lower.contains("mime=video%2fmp4") || lower.contains("mime=video/mp4") -> "mp4"
+            clean.endsWith(".webm") || lower.contains("mime=video%2fwebm") || lower.contains("mime=video/webm") -> "webm"
             clean.endsWith(".mov") -> "mov"
-            clean.endsWith(".mp3") -> "mp3"
-            clean.endsWith(".m4a") -> "m4a"
-            clean.endsWith(".ogg") -> "ogg"
+            clean.endsWith(".mp3") || lower.contains("mime=audio%2fmpeg") -> "mp3"
+            clean.endsWith(".m4a") || lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4") -> "m4a"
+            clean.endsWith(".ogg") || lower.contains("mime=audio%2fogg") -> "ogg"
             clean.endsWith(".flac") -> "flac"
-            lower.contains("mime=video%2fmp4") || lower.contains("mime=video/mp4") -> "mp4"
-            lower.contains("mime=video%2fwebm") || lower.contains("mime=video/webm") -> "webm"
-            lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4") -> "m4a"
+            lower.contains("videoplayback?") -> "mp4"
             else -> null
         }
     }
@@ -779,7 +795,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private const val DOM_SNIFF_JS =
-            "(function(){try{var els=document.querySelectorAll('video,audio,source');for(var i=0;i<els.length;i++){var u=els[i].currentSrc||els[i].src;if(u&&u.indexOf('http')===0){UniDownSniffer.onMediaFound(u,document.title||'');}}}catch(e){}})();"
+            "(function(){try{var report=function(u){if(u&&typeof u==='string'&&u.indexOf('http')===0){UniDownSniffer.onMediaFound(u,document.title||'');}};var els=document.querySelectorAll('video,audio,source');for(var i=0;i<els.length;i++){report(els[i].currentSrc||els[i].src);}if(!window.__uniDownHooked){window.__uniDownHooked=true;var origFetch=window.fetch;if(origFetch){window.fetch=function(input){try{report(typeof input==='string'?input:(input&&input.url));}catch(e){}return origFetch.apply(this,arguments);};}var origOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{report(u);}catch(e){}return origOpen.apply(this,arguments);};['play','loadedmetadata','loadstart'].forEach(function(ev){document.addEventListener(ev,function(e){var t=e.target;if(t&&(t.currentSrc||t.src)){report(t.currentSrc||t.src);}},true);});}}catch(e){}})();"
         private val AD_BLOCK_HOSTS = setOf(
             "doubleclick.net", "googlesyndication.com", "googleadservices.com",
             "adservice.google.com", "taboola.com", "outbrain.com",

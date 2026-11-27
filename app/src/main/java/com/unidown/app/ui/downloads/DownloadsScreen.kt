@@ -195,10 +195,11 @@ fun DownloadsScreen() {
                                         if (item.outputFilePath.startsWith("content://")) {
                                             runCatching {
                                                 val uri = android.net.Uri.parse(item.outputFilePath)
+                                                val mime = context.contentResolver.getType(uri) ?: "*/*"
                                                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
-                                                    .setData(uri)
+                                                    .setDataAndType(uri, mime)
                                                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                context.startActivity(intent)
+                                                context.startActivity(android.content.Intent.createChooser(intent, "Open with"))
                                             }.onFailure {
                                                 Toast.makeText(context, "Unable to open exported file", Toast.LENGTH_SHORT).show()
                                             }

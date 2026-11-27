@@ -25,7 +25,11 @@ private class RangeIgnoredException : IllegalStateException("Server ignored Rang
  */
 class ChunkedDownloader(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .dispatcher(okhttp3.Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+        })
+        .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -338,7 +342,7 @@ class ChunkedDownloader(
                     val body = resp.body ?: throw IllegalStateException("Empty slice body")
                     RandomAccessFile(destFile, "rw").use { raf ->
                         raf.seek(offset)
-                        val buffer = ByteArray(64 * 1024)
+                        val buffer = ByteArray(128 * 1024)
                         var winStart = System.currentTimeMillis()
                         var winBytes = 0L
                         body.byteStream().use { input ->

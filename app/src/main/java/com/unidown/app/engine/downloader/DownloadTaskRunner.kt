@@ -363,17 +363,12 @@ class DownloadTaskRunner(
                     dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
                 }
             } else if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
-                val exportedUri = PublicMediaExporter.exportToDeviceAndGetUri(
+                PublicMediaExporter.exportToDevice(
                     context.applicationContext,
                     finalOutput,
                     prefs.publicFolderName.value
-                ).getOrNull()
-                if (!exportedUri.isNullOrBlank()) {
-                    finalOutput.delete()
-                    dao.markCompleted(id, DownloadStatus.COMPLETED, exportedUri, fileLen)
-                } else {
-                    dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
-                }
+                )
+                dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
             } else {
                 dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
             }

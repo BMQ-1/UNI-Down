@@ -203,6 +203,9 @@ class MediaExtractorEngine(
             ephemeralCookieFile = SiteCookieStore(appContext).writeEphemeralNetscapeCookiesFile(targetUrl)
             val request = YoutubeDLRequest(targetUrl).apply {
                 addOption("--no-playlist")
+                addOption("--skip-download")
+                addOption("--write-subs")
+                addOption("--write-auto-subs")
                 addOption("--dump-single-json")
                 addOption("--no-warnings")
                 if (ephemeralCookieFile != null) {
@@ -210,14 +213,34 @@ class MediaExtractorEngine(
                 }
             }
             val response = YoutubeDL.getInstance().execute(request, null)
-            val root = org.json.JSONObject(response.out.orEmpty())
+            val rawOut = response.out.orEmpty().trim()
+            val jsonStart = rawOut.indexOf('{')
+            if (jsonStart < 0) return@withContext emptyList()
+            val root = org.json.JSONObject(rawOut.substring(jsonStart))
             val out = mutableListOf<SubtitleTrack>()
             val seenLangs = mutableSetOf<String>()
+            val preferredLang = UniDownApp.instance.prefs.preferredSubtitleLang.value.lowercase()
+            val priorityLangs = listOf(
+                preferredLang, "en", "en-orig", "en-us", "en-gb",
+                "ar", "es", "fr", "de", "pt", "ru", "ja", "ko", "zh-hans", "zh", "it", "tr", "hi"
+            ).distinct()
+
             listOf("subtitles", "automatic_captions").forEach { key ->
                 val obj = root.optJSONObject(key) ?: return@forEach
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val lang = keys.next()
+                val allKeys = mutableListOf<String>()
+                val it = obj.keys()
+                while (it.hasNext()) allKeys.add(it.next())
+                val sortedKeys = allKeys.sortedWith(
+                    compareBy<String>(
+                        { lang ->
+                            val idx = priorityLangs.indexOf(lang.lowercase())
+                            if (idx >= 0) idx else Int.MAX_VALUE
+                        },
+                        { it.lowercase() }
+                    )
+                )
+                for (lang in sortedKeys) {
+                    if (lang.equals("live_chat", ignoreCase = true)) continue
                     if (!seenLangs.add(lang)) continue
                     val arr = obj.optJSONArray(lang) ?: continue
                     var chosenExt = ""
@@ -238,7 +261,7 @@ class MediaExtractorEngine(
                     }
                 }
             }
-            out.take(25)
+            out.take(60)
         } catch (_: Throwable) {
             emptyList()
         } finally {
