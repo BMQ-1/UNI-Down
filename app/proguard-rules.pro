@@ -7,9 +7,13 @@
   @com.google.gson.annotations.SerializedName <fields>;
 }
 
-# yt-dlp Android & Jackson VideoInfo mapper
+# yt-dlp Android, Apache Commons Compress & Jackson VideoInfo mapper
 -keep class com.yausername.youtubedl_android.** { *; }
 -dontwarn com.yausername.youtubedl_android.**
+-keep class org.apache.commons.compress.** { *; }
+-dontwarn org.apache.commons.compress.**
+-keep class org.apache.commons.io.** { *; }
+-dontwarn org.apache.commons.io.**
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 
