@@ -215,6 +215,20 @@ class DownloadService : Service() {
                     isExplicitCancel = { cancelReasons[id] == CancelReason.CANCEL },
                     onStatusUpdate = { title, pct -> updateItemNotification(id, title, pct) }
                 )
+                val finished = dao.getById(id)
+                if (finished != null && finished.status == DownloadStatus.COMPLETED) {
+                    postCompletionNotification(
+                        id = id,
+                        title = "Download Complete",
+                        body = finished.title
+                    )
+                } else if (finished != null && finished.status == DownloadStatus.FAILED) {
+                    postCompletionNotification(
+                        id = id,
+                        title = "Download Failed",
+                        body = finished.errorMessage ?: finished.title
+                    )
+                }
             } finally {
                 queueMutex.withLock {
                     activeJobs.remove(id)
@@ -298,11 +312,36 @@ class DownloadService : Service() {
         nm.cancel(NOTIF_ITEM_BASE + (id % 10000).toInt())
     }
 
+    private fun postCompletionNotification(id: Long, title: String, body: String) {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_OPEN_TAB, "DOWNLOADS")
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            30000 + (id % 10000).toInt(),
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(this, UniDownApp.CHANNEL_DOWNLOADS)
+            .setSmallIcon(R.drawable.ic_unidown_notif)
+            .setColor(NOTIF_BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(NOTIF_DONE_BASE + (id % 10000).toInt(), n)
+    }
+
     private fun postAlertNotification(title: String, body: String, intent: Intent) {
         val nm = getSystemService(android.app.NotificationManager::class.java)
         val pi = PendingIntent.getActivity(this, 42, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(this, UniDownApp.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_unidown_notif)
+            .setColor(NOTIF_BRAND_COLOR)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -320,10 +359,12 @@ class DownloadService : Service() {
         val pi = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, UniDownApp.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_unidown_notif)
+            .setColor(NOTIF_BRAND_COLOR)
             .setContentTitle("UNI-Down")
             .setContentText(statusText)
             .setGroup(GROUP_DOWNLOADS)
             .setGroupSummary(true)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(pi)
             .build()
@@ -334,22 +375,24 @@ class DownloadService : Service() {
             putExtra(MainActivity.EXTRA_OPEN_TAB, "DOWNLOADS")
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val openPi = PendingIntent.getActivity(this, id.toInt(), openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val reqBase = (id % 10000).toInt() * 4
+        val openPi = PendingIntent.getActivity(this, reqBase + 1, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         val pauseIntent = Intent(this, DownloadService::class.java).apply {
             action = ACTION_PAUSE
             putExtra(EXTRA_DOWNLOAD_ID, id)
         }
-        val pausePi = PendingIntent.getForegroundService(this, 10000 + id.toInt(), pauseIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pausePi = PendingIntent.getForegroundService(this, reqBase + 2, pauseIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         val cancelIntent = Intent(this, DownloadService::class.java).apply {
             action = ACTION_CANCEL
             putExtra(EXTRA_DOWNLOAD_ID, id)
         }
-        val cancelPi = PendingIntent.getForegroundService(this, 20000 + id.toInt(), cancelIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val cancelPi = PendingIntent.getForegroundService(this, reqBase + 3, cancelIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         return NotificationCompat.Builder(this, UniDownApp.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_unidown_notif)
+            .setColor(NOTIF_BRAND_COLOR)
             .setContentTitle(title)
             .setContentText(if (progress >= 0) "$progress%" else getString(R.string.merging_ffmpeg))
             .setProgress(100, progress.coerceAtLeast(0), progress < 0)
@@ -375,6 +418,8 @@ class DownloadService : Service() {
         private const val NOTIF_ID = 4102
         private const val NOTIF_ALERT_ID = 4103
         private const val NOTIF_ITEM_BASE = 5000
+        private const val NOTIF_DONE_BASE = 16000
+        private const val NOTIF_BRAND_COLOR = 0xFF579594.toInt()
         private const val GROUP_DOWNLOADS = "com.unidown.app.GROUP_DOWNLOADS"
         const val WAITING_WIFI_MSG = "Waiting for Wi-Fi (auto-resumes on Wi-Fi)"
         const val ACTION_START_QUEUE = "com.unidown.app.START_DOWNLOAD"
