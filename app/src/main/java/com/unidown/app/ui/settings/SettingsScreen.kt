@@ -284,7 +284,7 @@ fun SettingsScreen() {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 SwitchRow(Icons.Rounded.PhotoLibrary, stringResource(R.string.auto_save_gallery), autoSaveGallery) {
                     prefs.setAutoSaveGallery(it)
-                    SecurityPrivacyHelper.syncNoMediaFile(context, hideFromGallery && !it)
+                    SecurityPrivacyHelper.syncNoMediaFile(context, hideFromGallery)
                 }
                 if (hideFromGallery) {
                     Text(
@@ -850,7 +850,7 @@ fun SettingsScreen() {
                 }
                 SwitchRow(Icons.Rounded.VisibilityOff, stringResource(R.string.hide_from_gallery), hideFromGallery) {
                     prefs.setHideFromGallery(it)
-                    SecurityPrivacyHelper.syncNoMediaFile(context, it && !autoSaveGallery)
+                    SecurityPrivacyHelper.syncNoMediaFile(context, it)
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 OutlinedButton(

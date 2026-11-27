@@ -7,7 +7,7 @@ import android.widget.Toast
 import com.unidown.app.engine.downloader.DownloadService
 
 /**
- * Instant background share-sheet target modeled on InstaDownload's `QuickDownloadActivity`.
+ * Instant background quick-download receiver.
  * Sharing any Instagram / TikTok / YouTube / media URL here extracts & downloads in the background.
  */
 class QuickDownloadActivity : Activity() {

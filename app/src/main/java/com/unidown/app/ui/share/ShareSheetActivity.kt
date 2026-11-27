@@ -38,6 +38,8 @@ import com.unidown.app.engine.downloader.DownloadService
 import com.unidown.app.engine.extractor.MediaExtractorEngine
 import com.unidown.app.engine.extractor.SiteCookieRequiredException
 import com.unidown.app.engine.instagram.InstagramLoginRequiredException
+import com.unidown.app.engine.security.SecurityPrivacyHelper
+import com.unidown.app.engine.security.VaultAuthHelper
 import com.unidown.app.ui.common.FormatUtils
 import com.unidown.app.ui.instagram.InstagramLoginActivity
 import com.unidown.app.ui.security.SiteCookieLoginActivity
@@ -47,7 +49,7 @@ import com.unidown.app.ui.theme.UniDownTheme
 import kotlinx.coroutines.launch
 
 /**
- * Floating translucent Share-Sheet overlay (Seal/YTDLnis-style) that lets users pick format,
+ * Floating translucent Share-Sheet overlay that lets users pick format,
  * 1-tap tagged MP3, optional clip range, and Direct-to-Vault without leaving the source app.
  */
 class ShareSheetActivity : AppCompatActivity() {
@@ -67,14 +69,106 @@ class ShareSheetActivity : AppCompatActivity() {
         }
 
         val prefs = UniDownApp.instance.prefs
+        SecurityPrivacyHelper.applySecureFlag(this, prefs.screenPrivacyEnabled.value)
         setContent {
             val themeMode by prefs.themeMode.collectAsState()
             val language by prefs.language.collectAsState()
-            UniDownTheme(themeMode = themeMode, languageCode = language) {
-                ShareOverlaySheet(
-                    targetUrl = extractedUrl,
-                    onClose = { finish() }
+            val appLockEnabled by prefs.appLockEnabled.collectAsState()
+            var unlocked by remember { mutableStateOf(!prefs.appLockEnabled.value) }
+            var showPinDialog by remember { mutableStateOf(false) }
+            var pinInput by remember { mutableStateOf("") }
+            var pinError by remember { mutableStateOf<String?>(null) }
+
+            val triggerAuth = {
+                VaultAuthHelper.authenticate(
+                    context = this@ShareSheetActivity,
+                    prefs = prefs,
+                    title = "Unlock UNI-Down",
+                    subtitle = "Authenticate to download shared link",
+                    onAuthenticated = { unlocked = true },
+                    onRequestPinFallback = {
+                        pinInput = ""
+                        pinError = null
+                        showPinDialog = true
+                    },
+                    onError = { finish() }
                 )
+            }
+
+            LaunchedEffect(appLockEnabled, unlocked) {
+                if (appLockEnabled && !unlocked) {
+                    triggerAuth()
+                }
+            }
+
+            UniDownTheme(themeMode = themeMode, languageCode = language) {
+                if (unlocked) {
+                    ShareOverlaySheet(
+                        targetUrl = extractedUrl,
+                        onClose = { finish() }
+                    )
+                } else if (!showPinDialog) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            tonalElevation = 6.dp,
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(40.dp))
+                                Spacer(Modifier.height(10.dp))
+                                Text("UNI-Down is Locked", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(14.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    TextButton(onClick = { finish() }) { Text("Cancel") }
+                                    Button(
+                                        onClick = triggerAuth,
+                                        colors = ButtonDefaults.buttonColors(containerColor = BrandTeal)
+                                    ) { Text("Unlock") }
+                                }
+                            }
+                        }
+                    }
+                } else if (showPinDialog) {
+                    AlertDialog(
+                        onDismissRequest = { finish() },
+                        title = { Text("Enter Vault PIN") },
+                        text = {
+                            Column {
+                                OutlinedTextField(
+                                    value = pinInput,
+                                    onValueChange = { pinInput = it; pinError = null },
+                                    label = { Text("PIN") },
+                                    singleLine = true,
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                )
+                                if (pinError != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(pinError!!, color = ErrorRed, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    if (prefs.verifyVaultPin(pinInput)) {
+                                        showPinDialog = false
+                                        unlocked = true
+                                    } else {
+                                        pinError = "Incorrect PIN"
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal)
+                            ) { Text("Unlock") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { finish() }) { Text("Cancel") }
+                        }
+                    )
+                }
             }
         }
     }

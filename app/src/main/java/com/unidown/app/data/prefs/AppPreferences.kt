@@ -411,15 +411,32 @@ class AppPreferences(context: Context) {
 
     fun verifyVaultPin(pin: String): Boolean {
         val stored = _vaultPinHash.value
-        return stored.isNotBlank() && stored == hashPin(pin)
+        if (stored.isBlank()) return false
+        val expected = if (stored.startsWith("pbkdf2:")) hashPinPbkdf2(pin) else hashPinLegacySha256(pin)
+        return java.security.MessageDigest.isEqual(
+            stored.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
     }
 
-    private fun hashPin(pin: String): String {
-        val salt = sp.getString("vault_pin_salt", null) ?: run {
+    private fun hashPin(pin: String): String = hashPinPbkdf2(pin)
+
+    private fun getOrCreatePinSalt(): String =
+        sp.getString("vault_pin_salt", null) ?: run {
             val generated = java.util.UUID.randomUUID().toString()
             sp.edit().putString("vault_pin_salt", generated).apply()
             generated
         }
+
+    private fun hashPinPbkdf2(pin: String): String {
+        val salt = getOrCreatePinSalt()
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt.toByteArray(Charsets.UTF_8), 65_536, 256)
+        val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        return "pbkdf2:" + key.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hashPinLegacySha256(pin: String): String {
+        val salt = getOrCreatePinSalt()
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }

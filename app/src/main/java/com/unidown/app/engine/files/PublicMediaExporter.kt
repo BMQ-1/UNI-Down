@@ -17,7 +17,18 @@ import java.io.File
  */
 object PublicMediaExporter {
 
-    fun exportToDevice(context: Context, sourceFile: File, albumName: String = "UNI-Down"): Result<String> {
+    fun exportToDevice(context: Context, sourceFile: File, albumName: String = "UNI-Down"): Result<String> =
+        exportInternal(context, sourceFile, albumName, returnUri = false)
+
+    fun exportToDeviceAndGetUri(context: Context, sourceFile: File, albumName: String = "UNI-Down"): Result<String> =
+        exportInternal(context, sourceFile, albumName, returnUri = true)
+
+    private fun exportInternal(
+        context: Context,
+        sourceFile: File,
+        albumName: String,
+        returnUri: Boolean
+    ): Result<String> {
         if (!sourceFile.exists() || sourceFile.length() <= 0L) {
             return Result.failure(IllegalStateException("Source file is missing or empty"))
         }
@@ -65,7 +76,7 @@ object PublicMediaExporter {
                     resolver.delete(uri, null, null)
                     throw t
                 }
-                relPath
+                if (returnUri) uri.toString() else relPath
             } else {
                 val baseDir = when {
                     isVideo -> Environment.DIRECTORY_MOVIES
@@ -81,7 +92,7 @@ object PublicMediaExporter {
                 }
                 sourceFile.copyTo(candidate, overwrite = false)
                 MediaScannerConnection.scanFile(context, arrayOf(candidate.absolutePath), arrayOf(mime), null)
-                "$baseDir/$cleanAlbum"
+                if (returnUri) candidate.absolutePath else "$baseDir/$cleanAlbum"
             }
         }
     }

@@ -23,6 +23,7 @@ import coil.compose.rememberAsyncImagePainter
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import com.unidown.app.UniDownApp
+import com.unidown.app.engine.security.SecurityPrivacyHelper
 import com.unidown.app.ui.common.FormatUtils
 import com.unidown.app.ui.theme.UniDownTheme
 import java.io.File
@@ -33,6 +34,11 @@ class GifViewerActivity : AppCompatActivity() {
         enableEdgeToEdge()
         val path = intent.getStringExtra("file_path") ?: run { finish(); return }
         val file = File(path)
+        if (!SecurityPrivacyHelper.isSafeUserFile(this, file)) {
+            finish()
+            return
+        }
+        SecurityPrivacyHelper.applySecureFlag(this, UniDownApp.instance.prefs.screenPrivacyEnabled.value)
 
         setContent {
             val themeMode by UniDownApp.instance.prefs.themeMode.collectAsState()

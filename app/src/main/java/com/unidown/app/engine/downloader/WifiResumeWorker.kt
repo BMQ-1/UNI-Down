@@ -53,7 +53,9 @@ class WifiResumeWorker(
         }.isSuccess
         if (startedService) return Result.success()
 
-        setForeground(createForegroundInfo("Resuming Wi-Fi downloads…", -1))
+        val fgAllowed = runCatching {
+            setForeground(createForegroundInfo("Resuming Wi-Fi downloads…", -1))
+        }.isSuccess
         val runner = DownloadTaskRunner(applicationContext)
 
         while (!isStopped) {
@@ -62,7 +64,9 @@ class WifiResumeWorker(
                 id = next.id,
                 isCancelled = { isStopped },
                 onStatusUpdate = { title, pct ->
-                    setForegroundAsync(createForegroundInfo(title, pct))
+                    if (fgAllowed) {
+                        runCatching { setForegroundAsync(createForegroundInfo(title, pct)) }
+                    }
                 }
             )
         }

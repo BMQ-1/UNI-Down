@@ -40,7 +40,7 @@
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Dynamic Launcher Icon Aliases matching original APK -->
+        <!-- Dynamic Launcher Icon Aliases -->
         <activity-alias
             android:name="com.unidown.app.UniDownIcon1"
             android:enabled="true"

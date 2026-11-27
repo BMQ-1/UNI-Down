@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -12,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,32 +64,38 @@ class PdfViewerActivity : AppCompatActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PdfViewerScreen(file: File, onShare: () -> Unit, onBack: () -> Unit) {
-    var pages by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var pageCount by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var error by remember { mutableStateOf<String?>(null) }
+    val renderLock = remember { Any() }
 
-    LaunchedEffect(file.absolutePath) {
-        withContext(Dispatchers.IO) {
-            try {
-                val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = PdfRenderer(pfd)
-                val list = mutableListOf<Bitmap>()
-                for (i in 0 until renderer.pageCount) {
-                    renderer.openPage(i).use { page ->
-                        val scale = minOf(2f, 1440f / page.width.coerceAtLeast(1), 2048f / page.height.coerceAtLeast(1))
-                        val w = (page.width * scale).toInt().coerceAtLeast(1)
-                        val h = (page.height * scale).toInt().coerceAtLeast(1)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(android.graphics.Color.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        list.add(bmp)
-                    }
-                }
-                renderer.close()
-                pfd.close()
-                pages = list
-            } catch (t: Throwable) {
-                error = t.message ?: "Failed to render PDF"
+    val pdfHandle = remember(file.absolutePath) {
+        runCatching {
+            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = PdfRenderer(pfd)
+            pfd to renderer
+        }.onFailure { err ->
+            error = err.message ?: "Failed to open PDF"
+        }.getOrNull()
+    }
+
+    // Bounded 32 MB LRU bitmap cache so 100+ page PDFs never OOM
+    val pageCache = remember(file.absolutePath) {
+        object : LruCache<Int, Bitmap>(32 * 1024) {
+            override fun sizeOf(key: Int, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        }
+    }
+
+    LaunchedEffect(pdfHandle) {
+        pageCount = pdfHandle?.second?.pageCount ?: 0
+    }
+
+    DisposableEffect(pdfHandle) {
+        onDispose {
+            pageCache.evictAll()
+            synchronized(renderLock) {
+                runCatching { pdfHandle?.second?.close() }
+                runCatching { pdfHandle?.first?.close() }
             }
         }
     }
@@ -97,7 +103,7 @@ private fun PdfViewerScreen(file: File, onShare: () -> Unit, onBack: () -> Unit)
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("${file.name} (${pages.size}p)", maxLines = 1) },
+                title = { Text("${file.name} (${pageCount}p)", maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 },
@@ -119,7 +125,7 @@ private fun PdfViewerScreen(file: File, onShare: () -> Unit, onBack: () -> Unit)
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text(error!!, color = MaterialTheme.colorScheme.error)
             }
-        } else if (pages.isEmpty()) {
+        } else if (pageCount == 0) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = BrandTeal)
             }
@@ -139,19 +145,58 @@ private fun PdfViewerScreen(file: File, onShare: () -> Unit, onBack: () -> Unit)
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(pages) { index, bmp ->
+                    items(count = pageCount, key = { it }) { index ->
+                        var pageBmp by remember(index, pdfHandle) { mutableStateOf(pageCache.get(index)) }
+                        LaunchedEffect(index, pdfHandle) {
+                            if (pageBmp == null && pdfHandle != null) {
+                                val rendered = withContext(Dispatchers.IO) {
+                                    pageCache.get(index) ?: synchronized(renderLock) {
+                                        runCatching {
+                                            pdfHandle.second.openPage(index).use { page ->
+                                                val scale = minOf(
+                                                    2f,
+                                                    1440f / page.width.coerceAtLeast(1),
+                                                    2048f / page.height.coerceAtLeast(1)
+                                                )
+                                                val w = (page.width * scale).toInt().coerceAtLeast(1)
+                                                val h = (page.height * scale).toInt().coerceAtLeast(1)
+                                                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+                                                    bmp.eraseColor(android.graphics.Color.WHITE)
+                                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                    pageCache.put(index, bmp)
+                                                }
+                                            }
+                                        }.getOrNull()
+                                    }
+                                }
+                                pageBmp = rendered
+                            }
+                        }
+
                         Surface(shape = RoundedCornerShape(8.dp), shadowElevation = 4.dp) {
                             Column {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = "Page ${index + 1}",
-                                    contentScale = ContentScale.FillWidth,
-                                    modifier = Modifier
-                                        .width(pageWidth)
-                                        .aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
-                                )
+                                val bmp = pageBmp
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Page ${index + 1}",
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier
+                                            .width(pageWidth)
+                                            .aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(pageWidth)
+                                            .height(320.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(color = BrandTeal)
+                                    }
+                                }
                                 Text(
-                                    "Page ${index + 1} / ${pages.size}",
+                                    "Page ${index + 1} / $pageCount",
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(6.dp)
                                 )

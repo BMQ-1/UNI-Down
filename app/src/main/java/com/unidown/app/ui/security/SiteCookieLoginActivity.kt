@@ -410,6 +410,7 @@ class SiteCookieLoginActivity : ComponentActivity() {
                 removeAllCookies(null)
                 flush()
             }
+            android.webkit.WebStorage.getInstance().deleteAllData()
         }
     }
 

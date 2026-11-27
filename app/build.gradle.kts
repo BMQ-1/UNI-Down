@@ -76,6 +76,7 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += listOf("**/libpython.zip.so")
             pickFirsts += listOf(
                 "lib/*/libc++_shared.so"
             )

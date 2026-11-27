@@ -31,7 +31,7 @@ class UniDownApp : Application() {
         database = DownloadDatabase.getInstance(this)
         createNotificationChannels()
         LauncherIconHelper.syncOnStartup(this, prefs.activeIconAlias.value)
-        SecurityPrivacyHelper.syncNoMediaFile(this, prefs.hideFromGallery.value && !prefs.autoSaveGallery.value)
+        SecurityPrivacyHelper.syncNoMediaFile(this, prefs.hideFromGallery.value)
         appScope.launch {
             runCatching { com.unidown.app.engine.security.VaultCryptoHelper.clearEphemeralPreviewCache(this@UniDownApp) }
             runCatching { database.downloadDao().resetOrphanedActiveToPaused() }

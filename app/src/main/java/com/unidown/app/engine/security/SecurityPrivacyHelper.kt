@@ -44,11 +44,7 @@ object SecurityPrivacyHelper {
         val vaultPreviewNorm = cacheNorm.resolve("vault_preview")
         if (norm.startsWith(vaultPreviewNorm)) return true
         if (norm.startsWith(filesNorm) || norm.startsWith(cacheNorm)) return false
-        if (appData != null) {
-            val sharedPrefs = appData.resolve("shared_prefs")
-            val dbs = appData.resolve("databases")
-            if (norm.startsWith(sharedPrefs) || norm.startsWith(dbs)) return false
-        }
+        if (appData != null && norm.startsWith(appData)) return false
         return true
     }
 

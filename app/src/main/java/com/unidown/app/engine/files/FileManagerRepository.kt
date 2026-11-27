@@ -264,7 +264,7 @@ class FileManagerRepository(private val context: Context) {
     }
 
     /**
-     * Clean-room Kotlin replacement for `libduphunter_ffi.so`:
+     * Fast on-device duplicate file finder:
      * groups files by exact byte length first, then verifies SHA-256 hash.
      */
     suspend fun scanDuplicates(): List<DuplicateGroup> = withContext(Dispatchers.IO) {

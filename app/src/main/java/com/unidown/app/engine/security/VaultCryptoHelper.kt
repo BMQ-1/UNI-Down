@@ -98,6 +98,7 @@ object VaultCryptoHelper {
                     throw IllegalStateException("Not a valid UNI-Down vault file")
                 }
                 val useAad = magic == MAGIC_V2
+                var sawFinalChunk = false
                 FileOutputStream(tmp).buffered().use { out ->
                     var chunkIdx = 0
                     while (true) {
@@ -105,6 +106,9 @@ object VaultCryptoHelper {
                             input.readInt()
                         } catch (_: EOFException) {
                             break
+                        }
+                        if (useAad && sawFinalChunk) {
+                            throw IllegalStateException("Unexpected trailing data in vault file")
                         }
                         if (ctLen <= 0 || ctLen > MAX_CT_LEN) {
                             throw IllegalStateException("Corrupt vault chunk length: $ctLen")
@@ -117,10 +121,10 @@ object VaultCryptoHelper {
                         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
                         if (useAad) {
                             val isLastGuess = input.available() == 0
-                            // Try non-final first when more bytes follow, otherwise final
                             try {
                                 cipher.updateAAD(buildChunkAad(chunkIdx, isLastGuess))
                                 out.write(cipher.doFinal(ct))
+                                if (isLastGuess) sawFinalChunk = true
                             } catch (e: javax.crypto.AEADBadTagException) {
                                 if (!isLastGuess) throw e
                                 val retry = Cipher.getInstance("AES/GCM/NoPadding")
@@ -132,6 +136,9 @@ object VaultCryptoHelper {
                             out.write(cipher.doFinal(ct))
                         }
                         chunkIdx++
+                    }
+                    if (useAad && !sawFinalChunk) {
+                        throw IllegalStateException("Encrypted vault file is truncated")
                     }
                 }
             }

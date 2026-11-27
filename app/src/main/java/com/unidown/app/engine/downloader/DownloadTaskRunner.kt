@@ -99,7 +99,7 @@ class DownloadTaskRunner(
                 val mpdHeaders = enrichWithCookies(urls[0].url, entity.sourceUrl, urls[0].request?.headers.orEmpty())
                 dao.updateStatus(id, DownloadStatus.MERGING)
                 onStatusUpdate("Remuxing ${entity.title}…", -1)
-                FFmpegMuxer.downloadHlsToMp4(urls[0].url, mpdHeaders, mp4File.absolutePath).getOrThrow()
+                FFmpegMuxer.downloadHlsToMp4(urls[0].url, mpdHeaders, mp4File.absolutePath, isCancelled = isCancelled).getOrThrow()
                 finishSuccess(id, mp4File, isCancelled, onStatusUpdate)
             } else if (urls.size <= 1) {
                 val u = urls.firstOrNull() ?: throw IllegalStateException("No download URL")
@@ -240,7 +240,7 @@ class DownloadTaskRunner(
             dao.updateStatus(id, DownloadStatus.MERGING)
             onStatusUpdate("Clipping ${entity.title}…", -1)
             val clippedOut = File(finalOutput.parentFile, "${finalOutput.nameWithoutExtension}_clip.${finalOutput.extension}")
-            val clipRes = FFmpegMuxer.trimMedia(finalOutput.absolutePath, clippedOut.absolutePath, entity.clipStartSec, entity.clipEndSec)
+            val clipRes = FFmpegMuxer.trimMedia(finalOutput.absolutePath, clippedOut.absolutePath, entity.clipStartSec, entity.clipEndSec, isCancelled = isCancelled)
             if (clipRes.isSuccess && clippedOut.exists() && clippedOut.length() > 0L) {
                 finalOutput.delete()
                 finalOutput = clippedOut
@@ -257,7 +257,7 @@ class DownloadTaskRunner(
                 onStatusUpdate("Removing sponsors…", -1)
                 val cleanOut = File(finalOutput.parentFile, "${finalOutput.nameWithoutExtension}_sb.${finalOutput.extension}")
                 val sbTemp = File(context.cacheDir, "sb_${entity.groupId}")
-                val sbRes = FFmpegMuxer.keepOnlyRanges(finalOutput.absolutePath, cleanOut.absolutePath, keepRanges, sbTemp)
+                val sbRes = FFmpegMuxer.keepOnlyRanges(finalOutput.absolutePath, cleanOut.absolutePath, keepRanges, sbTemp, isCancelled = isCancelled)
                 if (sbRes.isSuccess && cleanOut.exists() && cleanOut.length() > 0L) {
                     finalOutput.delete()
                     finalOutput = cleanOut
@@ -279,7 +279,8 @@ class DownloadTaskRunner(
                 title = entity.title,
                 artist = entity.artist?.ifBlank { entity.site } ?: entity.site,
                 coverArtPath = coverFile?.absolutePath,
-                transcodeToMp3 = entity.convertToMp3
+                transcodeToMp3 = entity.convertToMp3,
+                isCancelled = isCancelled
             )
             coverFile?.delete()
             if (tagRes.isSuccess && taggedDest.exists() && taggedDest.length() > 0L) {
@@ -361,11 +362,20 @@ class DownloadTaskRunner(
                 } else {
                     dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
                 }
+            } else if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
+                val exportedUri = PublicMediaExporter.exportToDeviceAndGetUri(
+                    context.applicationContext,
+                    finalOutput,
+                    prefs.publicFolderName.value
+                ).getOrNull()
+                if (!exportedUri.isNullOrBlank()) {
+                    finalOutput.delete()
+                    dao.markCompleted(id, DownloadStatus.COMPLETED, exportedUri, fileLen)
+                } else {
+                    dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
+                }
             } else {
                 dao.markCompleted(id, DownloadStatus.COMPLETED, finalOutput.absolutePath, fileLen)
-                if (prefs.autoSaveGallery.value && !prefs.hideFromGallery.value) {
-                    PublicMediaExporter.exportToDevice(context.applicationContext, finalOutput, prefs.publicFolderName.value)
-                }
             }
         }
         if (prefs.autoDeleteCompleted.value) {
@@ -415,7 +425,7 @@ class DownloadTaskRunner(
         if (!embedIntoVideo) return videoFile
 
         val subbedOut = File(videoFile.parentFile, "${videoFile.nameWithoutExtension}_sub.${videoFile.extension}")
-        val embedRes = FFmpegMuxer.addSubtitlesToVideo(videoFile.absolutePath, sidecar.absolutePath, subbedOut.absolutePath, burnIn = false)
+        val embedRes = FFmpegMuxer.addSubtitlesToVideo(videoFile.absolutePath, sidecar.absolutePath, subbedOut.absolutePath, burnIn = false, isCancelled = isCancelled)
         return if (embedRes.isSuccess) {
             val resFile = embedRes.getOrThrow()
             if (resFile.exists() && resFile.length() > 0L) {

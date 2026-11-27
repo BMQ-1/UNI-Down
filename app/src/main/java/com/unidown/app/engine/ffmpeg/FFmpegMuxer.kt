@@ -177,7 +177,8 @@ object FFmpegMuxer {
     suspend fun downloadHlsToMp4(
         m3u8Url: String,
         headers: Map<String, String>,
-        outputPath: String
+        outputPath: String,
+        isCancelled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         val outFile = File(outputPath)
         outFile.parentFile?.mkdirs()
@@ -190,24 +191,26 @@ object FFmpegMuxer {
             "-headers \"$joined\" "
         } else ""
         val cmd = "-y -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 2 ${headerString}-i \"${safeArg(m3u8Url)}\" -c copy -bsf:a aac_adtstoasc -movflags +faststart \"${safeArg(outputPath)}\""
-        runCommand(cmd).map { outFile }
+        runCommand(cmd, isCancelled).map { outFile }
     }
 
     suspend fun trimMedia(
         inputPath: String,
         outputPath: String,
         startSec: Double,
-        endSec: Double
+        endSec: Double,
+        isCancelled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         val out = File(outputPath)
         out.parentFile?.mkdirs()
         val duration = (endSec - startSec).coerceAtLeast(0.5)
         val cmd = "-y -ss $startSec -i \"${safeArg(inputPath)}\" -t $duration -c copy \"${safeArg(outputPath)}\""
-        val res = runCommand(cmd)
+        val res = runCommand(cmd, isCancelled)
         if (res.isSuccess) Result.success(out)
+        else if (isCancelled?.invoke() == true) Result.failure(InterruptedException("Cancelled"))
         else {
             val reencodeCmd = "-y -ss $startSec -i \"${safeArg(inputPath)}\" -t $duration \"${safeArg(outputPath)}\""
-            runCommand(reencodeCmd).map { out }
+            runCommand(reencodeCmd, isCancelled).map { out }
         }
     }
 
@@ -218,7 +221,8 @@ object FFmpegMuxer {
         inputPath: String,
         outputPath: String,
         keepRanges: List<Pair<Double, Double>>,
-        tempDir: File
+        tempDir: File,
+        isCancelled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         if (keepRanges.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No keep ranges"))
         tempDir.mkdirs()
@@ -228,17 +232,19 @@ object FFmpegMuxer {
         val partFiles = mutableListOf<File>()
         try {
             keepRanges.forEachIndexed { idx, (s, e) ->
+                if (isCancelled?.invoke() == true) return@withContext Result.failure(InterruptedException("Cancelled"))
                 val part = File(tempDir, "keep_${idx}.$ext")
-                val res = trimMedia(inputPath, part.absolutePath, s, e)
+                val res = trimMedia(inputPath, part.absolutePath, s, e, isCancelled)
                 if (res.isSuccess && part.exists() && part.length() > 0L) {
                     partFiles.add(part)
                 }
             }
+            if (isCancelled?.invoke() == true) return@withContext Result.failure(InterruptedException("Cancelled"))
             if (partFiles.isEmpty()) return@withContext Result.failure(IllegalStateException("Failed to slice segments"))
             val listFile = File(tempDir, "concat.txt")
             listFile.writeText(partFiles.joinToString("\n") { "file '${safeArg(it.absolutePath)}'" })
             val cmd = "-y -f concat -safe 0 -i \"${safeArg(listFile.absolutePath)}\" -c copy \"${safeArg(outputPath)}\""
-            runCommand(cmd).map { out }
+            runCommand(cmd, isCancelled).map { out }
         } finally {
             tempDir.deleteRecursively()
         }
@@ -253,7 +259,8 @@ object FFmpegMuxer {
         title: String,
         artist: String?,
         coverArtPath: String? = null,
-        transcodeToMp3: Boolean = true
+        transcodeToMp3: Boolean = true,
+        isCancelled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         val out = File(outputPath)
         out.parentFile?.mkdirs()
@@ -277,8 +284,9 @@ object FFmpegMuxer {
                 "-y -i \"${safeArg(inputPath)}\" -vn -c:a copy $metaFlags\"${safeArg(outputPath)}\""
             }
         }
-        val res = runCommand(cmd)
+        val res = runCommand(cmd, isCancelled)
         if (res.isSuccess) Result.success(out)
+        else if (isCancelled?.invoke() == true) Result.failure(InterruptedException("Cancelled"))
         else if (hasCover) {
             // Fallback without cover art if cover codec fails
             val fallback = if (transcodeToMp3) {
@@ -286,7 +294,7 @@ object FFmpegMuxer {
             } else {
                 "-y -i \"${safeArg(inputPath)}\" -vn -c:a copy $metaFlags\"${safeArg(outputPath)}\""
             }
-            runCommand(fallback).map { out }
+            runCommand(fallback, isCancelled).map { out }
         } else res.map { out }
     }
 
@@ -359,21 +367,23 @@ object FFmpegMuxer {
         videoPath: String,
         subtitlePath: String,
         outputPath: String,
-        burnIn: Boolean
+        burnIn: Boolean,
+        isCancelled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         val out = File(outputPath)
         out.parentFile?.mkdirs()
         if (burnIn) {
             val escSub = safeArg(subtitlePath).replace("\\", "/").replace(":", "\\:")
             val cmd = "-y -i \"${safeArg(videoPath)}\" -vf \"subtitles='$escSub'\" -preset veryfast -crf 22 -c:a copy -movflags +faststart \"${safeArg(outputPath)}\""
-            runCommand(cmd).map { out }
+            runCommand(cmd, isCancelled).map { out }
         } else {
             val cmd = "-y -i \"${safeArg(videoPath)}\" -i \"${safeArg(subtitlePath)}\" -c:v copy -c:a copy -c:s mov_text -movflags +faststart \"${safeArg(outputPath)}\""
-            val mp4Res = runCommand(cmd)
+            val mp4Res = runCommand(cmd, isCancelled)
             if (mp4Res.isSuccess) return@withContext Result.success(out)
+            if (isCancelled?.invoke() == true) return@withContext Result.failure(InterruptedException("Cancelled"))
             val mkvFile = File(out.parentFile, "${out.nameWithoutExtension}.mkv")
             val mkvCmd = "-y -i \"${safeArg(videoPath)}\" -i \"${safeArg(subtitlePath)}\" -c copy \"${safeArg(mkvFile.absolutePath)}\""
-            runCommand(mkvCmd).map { mkvFile }
+            runCommand(mkvCmd, isCancelled).map { mkvFile }
         }
     }
 

@@ -124,11 +124,16 @@ class InstagramLoginActivity : ComponentActivity() {
     }
 
     private fun scrubWebView(wv: WebView?) {
-        wv ?: return
         runCatching {
-            wv.clearHistory()
-            wv.clearFormData()
-            wv.clearCache(true)
+            wv?.stopLoading()
+            wv?.clearHistory()
+            wv?.clearFormData()
+            wv?.clearCache(true)
+            CookieManager.getInstance().apply {
+                removeAllCookies(null)
+                flush()
+            }
+            android.webkit.WebStorage.getInstance().deleteAllData()
         }
     }
 
