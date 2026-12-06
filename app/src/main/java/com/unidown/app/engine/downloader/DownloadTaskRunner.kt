@@ -10,16 +10,20 @@ import com.unidown.app.data.db.DownloadStatus
 import com.unidown.app.data.model.MediaUrl
 import com.unidown.app.engine.extractor.MediaExtractorEngine
 import com.unidown.app.engine.extractor.SponsorBlockHelper
+import com.unidown.app.engine.extractor.YtDlpManager
 import com.unidown.app.engine.ffmpeg.FFmpegMuxer
 import com.unidown.app.engine.files.FileManagerRepository
 import com.unidown.app.engine.files.PublicMediaExporter
 import com.unidown.app.engine.security.SecurityPrivacyHelper
 import com.unidown.app.engine.security.SiteCookieStore
 import com.unidown.app.engine.security.VaultCryptoHelper
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -37,6 +41,7 @@ class DownloadTaskRunner(
     private val gson: Gson = Gson()
 ) {
     private val refreshedOnceIds = ConcurrentHashMap.newKeySet<Long>()
+    private val ytDlpFallbackTriedIds = ConcurrentHashMap.newKeySet<Long>()
 
     suspend fun runTask(
         id: Long,
@@ -213,6 +218,28 @@ class DownloadTaskRunner(
                         )
                         return
                     }
+                }
+                if (isExpiredUrl && entity.sourceUrl.startsWith("http", ignoreCase = true) && ytDlpFallbackTriedIds.add(id)) {
+                    val fallbackRes = runCatching {
+                        val urls: List<MediaUrl> = gson.fromJson(
+                            entity.urlsJson,
+                            object : TypeToken<List<MediaUrl>>() {}.type
+                        )
+                        val targetDir = File(entity.targetDir).apply { mkdirs() }
+                        val fallbackOut = DownloadService.uniqueFile(
+                            targetDir,
+                            DownloadService.sanitizeFileName("${entity.fileName}.${entity.extension}")
+                        )
+                        val downloaded = downloadViaYtDlpNative(
+                            entity = entity,
+                            preferredFormatId = urls.firstOrNull()?.formatId,
+                            targetFile = fallbackOut,
+                            isCancelled = isCancelled,
+                            onStatusUpdate = onStatusUpdate
+                        )
+                        finishSuccess(id, downloaded, isCancelled, onStatusUpdate)
+                    }
+                    if (fallbackRes.isSuccess) return
                 }
                 dao.updateStatus(id, DownloadStatus.FAILED, t.message ?: "Download failed")
             }
@@ -435,20 +462,100 @@ class DownloadTaskRunner(
         }
     }
 
+    private suspend fun downloadViaYtDlpNative(
+        entity: DownloadEntity,
+        preferredFormatId: String?,
+        targetFile: File,
+        isCancelled: () -> Boolean,
+        onStatusUpdate: suspend (title: String, progress: Int) -> Unit
+    ): File {
+        val initRes = YtDlpManager.ensureInitialized(context.applicationContext)
+        if (initRes.isFailure) {
+            throw (initRes.exceptionOrNull() ?: IllegalStateException("yt-dlp init failed"))
+        }
+
+        val dao = UniDownApp.instance.database.downloadDao()
+        val parentDir = targetFile.parentFile ?: File(entity.targetDir)
+        parentDir.mkdirs()
+        val baseName = targetFile.nameWithoutExtension
+        val outputTemplate = File(parentDir, "$baseName.%(ext)s").absolutePath
+        val processId = "unidown_${entity.id}"
+        var ephemeralCookieFile: File? = null
+
+        try {
+            ephemeralCookieFile = SiteCookieStore(context.applicationContext)
+                .writeEphemeralNetscapeCookiesFile(entity.sourceUrl)
+
+            val formatSelector = when {
+                entity.convertToMp3 -> "bestaudio/best"
+                !preferredFormatId.isNullOrBlank() -> "$preferredFormatId/best[ext=mp4]/best"
+                else -> "best[ext=mp4]/best"
+            }
+
+            val request = YoutubeDLRequest(entity.sourceUrl).apply {
+                addOption("--no-playlist")
+                addOption("--no-part")
+                addOption("--no-warnings")
+                addOption("-f", formatSelector)
+                addOption("-o", outputTemplate)
+                if (ephemeralCookieFile != null) {
+                    addOption("--cookies", ephemeralCookieFile.absolutePath)
+                }
+            }
+
+            YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, _ ->
+                if (isCancelled()) {
+                    YoutubeDL.getInstance().destroyProcessById(processId)
+                    return@execute
+                }
+                val pct = progress.toInt().coerceIn(0, 99)
+                runBlocking {
+                    val etaMs = if (etaInSeconds > 0L) etaInSeconds * 1000L else -1L
+                    dao.updateProgress(entity.id, pct.toLong(), 100L, 0L, etaMs)
+                    onStatusUpdate(entity.title, pct)
+                }
+            }
+
+            if (isCancelled()) throw InterruptedException("Cancelled")
+
+            val resolved = if (targetFile.exists() && targetFile.length() > 0L) {
+                targetFile
+            } else {
+                parentDir.listFiles()
+                    ?.firstOrNull { f ->
+                        f.isFile && f.nameWithoutExtension == baseName && f.length() > 0L
+                    }
+                    ?: throw IllegalStateException("yt-dlp completed but output file was not found")
+            }
+            return resolved
+        } finally {
+            ephemeralCookieFile?.delete()
+        }
+    }
+
     private fun enrichWithCookies(
         targetUrl: String,
-        @Suppress("UNUSED_PARAMETER") sourceUrl: String,
+        sourceUrl: String,
         existingHeaders: Map<String, String>
     ): Map<String, String> {
-        if (existingHeaders.keys.any { it.equals("Cookie", ignoreCase = true) }) {
-            return existingHeaders
+        val merged = linkedMapOf<String, String>()
+        merged.putAll(existingHeaders)
+        if (merged.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+            val store = SiteCookieStore(context.applicationContext)
+            val cookie = store.getCookieHeaderForUrl(targetUrl)
+                ?: store.getCookieHeaderForUrl(sourceUrl)
+            if (!cookie.isNullOrBlank()) {
+                merged["Cookie"] = cookie
+            }
         }
-        val store = SiteCookieStore(context.applicationContext)
-        val cookie = store.getCookieHeaderForUrl(targetUrl)
-        return if (!cookie.isNullOrBlank()) {
-            existingHeaders + ("Cookie" to cookie)
-        } else {
-            existingHeaders
+        val lowerTarget = targetUrl.lowercase()
+        val lowerSource = sourceUrl.lowercase()
+        val isTikTok = listOf("tiktok.com", "tiktokcdn", "tiktokv", "byteoversea", "ibytedtos").any {
+            lowerTarget.contains(it) || lowerSource.contains(it)
         }
+        if (isTikTok && merged.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            merged["Referer"] = "https://www.tiktok.com/"
+        }
+        return merged
     }
 }

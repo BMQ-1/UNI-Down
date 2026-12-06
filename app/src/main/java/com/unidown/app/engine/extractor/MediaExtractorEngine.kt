@@ -16,8 +16,6 @@ import com.unidown.app.engine.instagram.InstagramLoginRequiredException
 import com.unidown.app.engine.security.SiteCookieStore
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import com.yausername.youtubedl_android.mapper.VideoFormat
-import com.yausername.youtubedl_android.mapper.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -57,6 +55,541 @@ class MediaExtractorEngine(
             "mp4", "mkv", "webm", "mov", "avi", "mp3", "m4a", "wav", "aac", "ogg", "flac",
             "jpg", "jpeg", "png", "webp", "gif", "pdf", "zip", "rar", "7z", "apk", "txt", "json", "csv"
         )
+
+        internal fun isTikTokUrl(url: String): Boolean {
+            val lower = url.lowercase()
+            return lower.contains("tiktok.com") || lower.contains("tiktokv.com")
+        }
+
+        internal fun parseTikWmJson(
+            root: org.json.JSONObject,
+            originalUrl: String
+        ): DownloadInfoModel? {
+            if (root.optInt("code", -1) != 0) return null
+            val data = root.optJSONObject("data") ?: return null
+
+            fun resolveMediaUrl(raw: String?): String? {
+                val trimmed = raw?.trim().orEmpty()
+                if (trimmed.isBlank()) return null
+                return if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+                    trimmed
+                } else if (trimmed.startsWith("/")) {
+                    "https://www.tikwm.com$trimmed"
+                } else {
+                    null
+                }
+            }
+
+            val title = data.optString("title").trim().ifBlank {
+                "TikTok_${data.optString("id").ifBlank { "Video" }}"
+            }
+            val authorObj = data.optJSONObject("author")
+            val uploader = authorObj?.optString("unique_id")?.takeIf { it.isNotBlank() }?.let { "@$it" }
+                ?: authorObj?.optString("nickname")?.takeIf { it.isNotBlank() }
+                ?: ""
+            val thumbnail = resolveMediaUrl(data.optString("cover"))
+                ?: resolveMediaUrl(data.optString("origin_cover"))
+            val durationSec = data.optLong("duration", 0L).takeIf { it > 0L }
+
+            val links = mutableListOf<MediaLink>()
+            val headers = UrlRequest(headers = mapOf("User-Agent" to UA, "Referer" to "https://www.tikwm.com/"))
+
+            val imagesArr = data.optJSONArray("images")
+            if (imagesArr != null && imagesArr.length() > 0) {
+                for (i in 0 until imagesArr.length()) {
+                    val imgUrl = resolveMediaUrl(imagesArr.optString(i)) ?: continue
+                    links.add(
+                        MediaLink(
+                            quality = "Photo #${i + 1}",
+                            extension = "jpg",
+                            thumbnail = imgUrl,
+                            urls = listOf(MediaUrl(url = imgUrl, extension = "jpg", request = headers)),
+                            hasWatermark = false
+                        )
+                    )
+                }
+            }
+
+            val hdPlay = resolveMediaUrl(data.optString("hdplay"))
+            val sdPlay = resolveMediaUrl(data.optString("play"))
+            val wmPlay = resolveMediaUrl(data.optString("wmplay"))
+            val musicUrl = resolveMediaUrl(data.optString("music"))
+                ?: resolveMediaUrl(data.optJSONObject("music_info")?.optString("play"))
+
+            if (hdPlay != null) {
+                links.add(
+                    MediaLink(
+                        quality = "HD 1080p",
+                        extension = "mp4",
+                        sizeBytes = data.optLong("hd_size", -1L).takeIf { it > 0L },
+                        thumbnail = thumbnail,
+                        urls = listOf(MediaUrl(url = hdPlay, extension = "mp4", request = headers)),
+                        vcodec = "H.264",
+                        acodec = "AAC",
+                        hasWatermark = false
+                    )
+                )
+            }
+            if (sdPlay != null && sdPlay != hdPlay) {
+                links.add(
+                    MediaLink(
+                        quality = "Standard MP4",
+                        extension = "mp4",
+                        sizeBytes = data.optLong("size", -1L).takeIf { it > 0L },
+                        thumbnail = thumbnail,
+                        urls = listOf(MediaUrl(url = sdPlay, extension = "mp4", request = headers)),
+                        vcodec = "H.264",
+                        acodec = "AAC",
+                        hasWatermark = false
+                    )
+                )
+            }
+            if (wmPlay != null) {
+                links.add(
+                    MediaLink(
+                        quality = "Original (Watermarked)",
+                        extension = "mp4",
+                        sizeBytes = data.optLong("wm_size", -1L).takeIf { it > 0L },
+                        thumbnail = thumbnail,
+                        urls = listOf(MediaUrl(url = wmPlay, extension = "mp4", request = headers)),
+                        vcodec = "H.264",
+                        acodec = "AAC",
+                        hasWatermark = true
+                    )
+                )
+            }
+            if (musicUrl != null) {
+                links.add(
+                    MediaLink(
+                        quality = "Original Sound (MP3)",
+                        extension = "mp3",
+                        thumbnail = thumbnail,
+                        urls = listOf(MediaUrl(url = musicUrl, extension = "mp3", request = headers)),
+                        acodec = "MP3",
+                        isAudioOnly = true
+                    )
+                )
+            }
+
+            if (links.isEmpty()) return null
+            return DownloadInfoModel(
+                title = title,
+                site = "TikTok",
+                url = originalUrl,
+                username = uploader,
+                thumbnail = thumbnail,
+                links = links,
+                durationSec = durationSec
+            )
+        }
+
+        internal fun normalizeVideoCodec(vcodec: String?): String? {
+            val vc = vcodec?.trim()?.lowercase().orEmpty()
+            if (vc.isBlank() || vc == "none") return null
+            return when {
+                vc.startsWith("avc") || vc.contains("h264") -> "H.264"
+                vc.startsWith("av01") -> "AV1"
+                vc.startsWith("vp9") || vc.startsWith("vp09") -> "VP9"
+                vc.startsWith("hev1") || vc.startsWith("hvc1") || vc.contains("hevc") || vc.contains("bytevc1") -> "HEVC"
+                else -> null
+            }
+        }
+
+        internal fun normalizeAudioCodec(acodec: String?): String? {
+            val ac = acodec?.trim()?.lowercase().orEmpty()
+            if (ac.isBlank() || ac == "none") return null
+            return when {
+                ac.startsWith("mp4a") || ac.contains("aac") -> "AAC"
+                ac.contains("opus") -> "Opus"
+                ac.contains("mp3") -> "MP3"
+                ac.contains("vorbis") -> "Vorbis"
+                else -> null
+            }
+        }
+
+        internal fun parseSubtitlesFromJson(
+            root: org.json.JSONObject,
+            preferredLang: String = "en"
+        ): List<SubtitleTrack> {
+            val out = mutableListOf<SubtitleTrack>()
+            val seenLangs = mutableSetOf<String>()
+            val prefLower = preferredLang.lowercase()
+            val priorityLangs = listOf(
+                prefLower, "en", "en-orig", "en-us", "en-gb",
+                "ar", "es", "fr", "de", "pt", "ru", "ja", "ko", "zh-hans", "zh", "it", "tr", "hi"
+            ).distinct()
+
+            listOf("subtitles", "automatic_captions").forEach { key ->
+                val obj = root.optJSONObject(key) ?: return@forEach
+                val allKeys = mutableListOf<String>()
+                val it = obj.keys()
+                while (it.hasNext()) allKeys.add(it.next())
+                val sortedKeys = allKeys.sortedWith(
+                    compareBy<String>(
+                        { lang ->
+                            val idx = priorityLangs.indexOf(lang.lowercase())
+                            if (idx >= 0) idx else Int.MAX_VALUE
+                        },
+                        { it.lowercase() }
+                    )
+                )
+                for (lang in sortedKeys) {
+                    if (lang.equals("live_chat", ignoreCase = true)) continue
+                    if (!seenLangs.add(lang)) continue
+                    val arr = obj.optJSONArray(lang) ?: continue
+                    var chosenExt = ""
+                    var chosenUrl = ""
+                    for (i in 0 until arr.length()) {
+                        val fmt = arr.optJSONObject(i) ?: continue
+                        val ext = fmt.optString("ext").lowercase()
+                        val url = fmt.optString("url")
+                        if (url.isBlank()) continue
+                        if (ext == "srt" || (ext == "vtt" && chosenExt != "srt") || chosenUrl.isBlank()) {
+                            chosenExt = ext.ifBlank { "vtt" }
+                            chosenUrl = url
+                            if (ext == "srt") break
+                        }
+                    }
+                    if (chosenUrl.isNotBlank()) {
+                        out.add(SubtitleTrack(lang = lang, ext = chosenExt, url = chosenUrl))
+                    }
+                }
+            }
+            return out.take(60)
+        }
+
+        private fun buildJsonHeaders(
+            fmtHeaders: org.json.JSONObject?,
+            rootHeaders: org.json.JSONObject?,
+            fmtCookies: String?,
+            rootCookies: String?,
+            isTikTok: Boolean
+        ): UrlRequest? {
+            val merged = linkedMapOf<String, String>()
+            rootHeaders?.let { h ->
+                val it = h.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    val v = h.optString(k)
+                    if (v.isNotBlank()) merged[k] = v
+                }
+            }
+            fmtHeaders?.let { h ->
+                val it = h.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    val v = h.optString(k)
+                    if (v.isNotBlank()) merged[k] = v
+                }
+            }
+            val effectiveCookies = fmtCookies?.takeIf { it.isNotBlank() }
+                ?: rootCookies?.takeIf { it.isNotBlank() }
+            if (effectiveCookies != null && merged.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+                merged["Cookie"] = effectiveCookies
+            }
+            if (isTikTok && merged.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                merged["Referer"] = "https://www.tiktok.com/"
+            }
+            return if (merged.isEmpty()) null else UrlRequest(headers = merged)
+        }
+
+        private fun jsonFormatSize(fmt: org.json.JSONObject?): Long? {
+            if (fmt == null) return null
+            val exact = fmt.optLong("filesize", -1L)
+            if (exact > 0L) return exact
+            val approx = fmt.optLong("filesize_approx", -1L)
+            return if (approx > 0L) approx else null
+        }
+
+        private fun jsonHasAudio(fmt: org.json.JSONObject): Boolean {
+            val ac = fmt.optString("acodec")
+            return ac.isNotBlank() && !ac.equals("none", ignoreCase = true)
+        }
+
+        internal fun parseYtDlpJson(
+            root: org.json.JSONObject,
+            originalUrl: String,
+            fallbackHost: String,
+            preferHighCodec: Boolean = false,
+            preferredSubtitleLang: String = "en"
+        ): DownloadInfoModel? {
+            val extractorKey = root.optString("extractor_key").ifBlank { root.optString("extractor") }
+            val webpageUrl = root.optString("webpage_url").ifBlank { originalUrl }
+            val isTikTok = extractorKey.contains("tiktok", ignoreCase = true) ||
+                webpageUrl.contains("tiktok.com", ignoreCase = true) ||
+                originalUrl.contains("tiktok.com", ignoreCase = true)
+
+            val rootCookies = root.optString("cookies").takeIf { it.isNotBlank() }
+            val rootHeaders = root.optJSONObject("http_headers")
+            val thumbnail = root.optString("thumbnail").takeIf { it.isNotBlank() }
+            val durationSec = root.optDouble("duration", 0.0).toLong().takeIf { it > 0L }
+
+            val formatsArr = root.optJSONArray("formats")
+            val formats = mutableListOf<org.json.JSONObject>()
+            if (formatsArr != null) {
+                for (i in 0 until formatsArr.length()) {
+                    val fmt = formatsArr.optJSONObject(i) ?: continue
+                    val fUrl = fmt.optString("url")
+                    val ext = fmt.optString("ext").lowercase()
+                    val vcodec = fmt.optString("vcodec").lowercase()
+                    if (fUrl.isNotBlank() && ext != "mhtml" && vcodec != "images") {
+                        formats.add(fmt)
+                    }
+                }
+            }
+
+            val audioFormats = formats.filter { fmt ->
+                val a = fmt.optString("acodec")
+                val v = fmt.optString("vcodec")
+                a.isNotBlank() && !a.equals("none", true) && (v.isBlank() || v.equals("none", true))
+            }.sortedWith(
+                compareByDescending<org.json.JSONObject> { it.optString("ext").equals("m4a", ignoreCase = true) }
+                    .thenByDescending { it.optDouble("abr", 0.0) }
+                    .thenByDescending { it.optDouble("tbr", 0.0) }
+            )
+
+            val bestAudio = audioFormats.firstOrNull()
+            val links = mutableListOf<MediaLink>()
+
+            val videoFormats = formats.filter { fmt ->
+                val v = fmt.optString("vcodec")
+                v.isNotBlank() && !v.equals("none", ignoreCase = true)
+            }
+
+            val byResolution = videoFormats
+                .groupBy { fmt -> fmt.optInt("height", 0).let { if (it > 0) it else -1 } }
+                .entries
+                .sortedByDescending { it.key }
+
+            for ((height, candidates) in byResolution) {
+                val sorted = candidates.sortedWith(
+                    compareByDescending<org.json.JSONObject> { fmt ->
+                        if (!isTikTok) true
+                        else {
+                            val fid = fmt.optString("format_id").lowercase()
+                            val fnote = fmt.optString("format_note").lowercase()
+                            !(fid.contains("watermark") || fid.contains("download") || fnote.contains("watermark"))
+                        }
+                    }
+                        .thenByDescending { jsonHasAudio(it) }
+                        .thenByDescending {
+                            val vc = it.optString("vcodec").lowercase()
+                            if (preferHighCodec) vc.startsWith("av01") || vc.startsWith("vp9") || vc.startsWith("vp09")
+                            else vc.startsWith("avc")
+                        }
+                        .thenByDescending { it.optString("ext").equals("mp4", ignoreCase = true) }
+                        .thenByDescending { !it.optString("url").contains(".m3u8", ignoreCase = true) }
+                        .thenByDescending { it.optDouble("fps", 0.0) }
+                        .thenByDescending { it.optDouble("tbr", 0.0) }
+                )
+
+                val chosen = sorted.firstOrNull() ?: continue
+                val chosenUrl = chosen.optString("url").takeIf { it.isNotBlank() } ?: continue
+                val chosenId = chosen.optString("format_id").takeIf { it.isNotBlank() }
+                val chosenNote = chosen.optString("format_note").takeIf { it.isNotBlank() }
+                val isHls = chosenUrl.contains(".m3u8", ignoreCase = true)
+                val chosenExt = if (isHls) "m3u8" else chosen.optString("ext").lowercase().ifBlank { "mp4" }
+                val headers = buildJsonHeaders(
+                    fmtHeaders = chosen.optJSONObject("http_headers"),
+                    rootHeaders = rootHeaders,
+                    fmtCookies = chosen.optString("cookies").takeIf { it.isNotBlank() },
+                    rootCookies = rootCookies,
+                    isTikTok = isTikTok
+                )
+                val needsAudioMerge = !jsonHasAudio(chosen) && !isHls && bestAudio?.optString("url")?.isNotBlank() == true
+                val fpsInt = chosen.optDouble("fps", 0.0).toInt().takeIf { it > 0 }
+                val vcodecLabel = normalizeVideoCodec(chosen.optString("vcodec"))
+                val acodecLabel = when {
+                    needsAudioMerge -> normalizeAudioCodec(bestAudio?.optString("acodec"))
+                    jsonHasAudio(chosen) -> normalizeAudioCodec(chosen.optString("acodec"))
+                    else -> null
+                }
+                val hasWatermark = if (isTikTok) {
+                    val fid = chosenId.orEmpty().lowercase()
+                    val fn = chosenNote.orEmpty().lowercase()
+                    fid.contains("watermark") || fid.contains("download") || fn.contains("watermark")
+                } else null
+
+                val labelParts = buildList {
+                    if (height > 0) add("${height}p")
+                    if (fpsInt != null && fpsInt > 30) add("${fpsInt}fps")
+                    val cleanNote = chosenNote?.takeIf { !it.equals("${height}p", ignoreCase = true) }
+                    if (cleanNote != null && !cleanNote.startsWith("DASH", ignoreCase = true) && !cleanNote.contains("watermark", ignoreCase = true)) {
+                        add(cleanNote)
+                    }
+                    if (needsAudioMerge) add("HD + Audio Merge")
+                    else if (isHls) add("HLS")
+                }
+                val qualityLabel = labelParts.joinToString(" • ").ifBlank { chosen.optString("format").ifBlank { "Video" } }
+
+                val chosenSize = jsonFormatSize(chosen)
+                val audioUrl = bestAudio?.optString("url")?.takeIf { it.isNotBlank() }
+                val urls = if (needsAudioMerge && audioUrl != null) {
+                    val audioExt = bestAudio.optString("ext").lowercase().ifBlank { "m4a" }
+                    val audioHeaders = buildJsonHeaders(
+                        fmtHeaders = bestAudio.optJSONObject("http_headers"),
+                        rootHeaders = rootHeaders,
+                        fmtCookies = bestAudio.optString("cookies").takeIf { it.isNotBlank() },
+                        rootCookies = rootCookies,
+                        isTikTok = isTikTok
+                    )
+                    listOf(
+                        MediaUrl(url = chosenUrl, extension = chosenExt, request = headers, formatId = chosenId),
+                        MediaUrl(
+                            url = audioUrl,
+                            extension = audioExt,
+                            request = audioHeaders,
+                            formatId = bestAudio.optString("format_id").takeIf { it.isNotBlank() }
+                        )
+                    )
+                } else {
+                    listOf(MediaUrl(url = chosenUrl, extension = chosenExt, request = headers, formatId = chosenId))
+                }
+
+                val totalEstimatedSize = when {
+                    chosenSize != null && needsAudioMerge -> chosenSize + (jsonFormatSize(bestAudio) ?: 0L)
+                    chosenSize != null -> chosenSize
+                    else -> null
+                }
+
+                links.add(
+                    MediaLink(
+                        quality = qualityLabel,
+                        extension = if (needsAudioMerge || isHls) "mp4" else chosenExt,
+                        sizeBytes = totalEstimatedSize,
+                        thumbnail = thumbnail,
+                        urls = urls,
+                        formatId = chosenId,
+                        vcodec = vcodecLabel,
+                        acodec = acodecLabel,
+                        fps = fpsInt,
+                        isAudioOnly = false,
+                        hasWatermark = hasWatermark
+                    )
+                )
+                if (links.size >= 10) break
+            }
+
+            bestAudio?.optString("url")?.takeIf { it.isNotBlank() }?.let { bestAudioUrl ->
+                val srcExt = bestAudio.optString("ext").lowercase().ifBlank { "m4a" }
+                val bestAudioId = bestAudio.optString("format_id").takeIf { it.isNotBlank() }
+                val bestAudioHeaders = buildJsonHeaders(
+                    fmtHeaders = bestAudio.optJSONObject("http_headers"),
+                    rootHeaders = rootHeaders,
+                    fmtCookies = bestAudio.optString("cookies").takeIf { it.isNotBlank() },
+                    rootCookies = rootCookies,
+                    isTikTok = isTikTok
+                )
+                links.add(
+                    MediaLink(
+                        quality = "Audio MP3 (320 kbps · Cover + Tags)",
+                        extension = "mp3",
+                        sizeBytes = jsonFormatSize(bestAudio),
+                        thumbnail = thumbnail,
+                        urls = listOf(
+                            MediaUrl(
+                                url = bestAudioUrl,
+                                extension = srcExt,
+                                request = bestAudioHeaders,
+                                formatId = bestAudioId
+                            )
+                        ),
+                        formatId = bestAudioId,
+                        acodec = "MP3",
+                        isAudioOnly = true
+                    )
+                )
+            }
+
+            audioFormats
+                .distinctBy { it.optString("ext").lowercase() }
+                .take(2)
+                .forEach { audioFmt ->
+                    val aUrl = audioFmt.optString("url").takeIf { it.isNotBlank() } ?: return@forEach
+                    val ext = audioFmt.optString("ext").lowercase().ifBlank { "m4a" }
+                    val abr = audioFmt.optDouble("abr", 0.0)
+                    val tbr = audioFmt.optDouble("tbr", 0.0)
+                    val kbps = (if (abr > 0.0) abr else tbr).toInt()
+                    val q = buildString {
+                        append("Audio ${ext.uppercase()}")
+                        if (kbps > 0) append(" (${kbps} kbps)")
+                    }
+                    val audioId = audioFmt.optString("format_id").takeIf { it.isNotBlank() }
+                    links.add(
+                        MediaLink(
+                            quality = q,
+                            extension = ext,
+                            sizeBytes = jsonFormatSize(audioFmt),
+                            thumbnail = thumbnail,
+                            urls = listOf(
+                                MediaUrl(
+                                    url = aUrl,
+                                    extension = ext,
+                                    request = buildJsonHeaders(
+                                        fmtHeaders = audioFmt.optJSONObject("http_headers"),
+                                        rootHeaders = rootHeaders,
+                                        fmtCookies = audioFmt.optString("cookies").takeIf { it.isNotBlank() },
+                                        rootCookies = rootCookies,
+                                        isTikTok = isTikTok
+                                    ),
+                                    formatId = audioId
+                                )
+                            ),
+                            formatId = audioId,
+                            acodec = normalizeAudioCodec(audioFmt.optString("acodec")),
+                            isAudioOnly = true
+                        )
+                    )
+                }
+
+            if (links.isEmpty()) {
+                val directUrl = root.optString("url").takeIf { it.isNotBlank() }
+                if (directUrl != null) {
+                    val isHls = directUrl.contains(".m3u8", ignoreCase = true)
+                    val ext = if (isHls) "mp4" else root.optString("ext").lowercase().ifBlank { "mp4" }
+                    val directSize = root.optLong("filesize", -1L).takeIf { it > 0L }
+                        ?: root.optLong("filesize_approx", -1L).takeIf { it > 0L }
+                    val directId = root.optString("format_id").takeIf { it.isNotBlank() }
+                    links.add(
+                        MediaLink(
+                            quality = root.optString("resolution").ifBlank { "Best Quality" },
+                            extension = ext,
+                            sizeBytes = directSize,
+                            thumbnail = thumbnail,
+                            urls = listOf(
+                                MediaUrl(
+                                    url = directUrl,
+                                    extension = if (isHls) "m3u8" else ext,
+                                    request = buildJsonHeaders(null, rootHeaders, null, rootCookies, isTikTok),
+                                    formatId = directId
+                                )
+                            ),
+                            formatId = directId,
+                            vcodec = normalizeVideoCodec(root.optString("vcodec")),
+                            acodec = normalizeAudioCodec(root.optString("acodec"))
+                        )
+                    )
+                }
+            }
+
+            if (links.isEmpty()) return null
+
+            val siteName = extractorKey.ifBlank { fallbackHost }
+            val title = root.optString("title").ifBlank { fallbackHost }
+            val uploader = root.optString("uploader").ifBlank { root.optString("channel") }
+            val subtitles = parseSubtitlesFromJson(root, preferredSubtitleLang)
+
+            return DownloadInfoModel(
+                title = title,
+                site = siteName,
+                url = webpageUrl,
+                username = uploader,
+                thumbnail = thumbnail,
+                links = links,
+                subtitles = subtitles,
+                durationSec = durationSec
+            )
+        }
     }
 
     suspend fun extract(rawInput: String, customApiUrl: String = ""): Result<DownloadInfoModel> =
@@ -130,6 +663,14 @@ class MediaExtractorEngine(
                 }
             }
             val ytdlpError = ytdlpRes.exceptionOrNull()?.message
+
+            // 5b. Dedicated TikTok fallback when yt-dlp webpage extraction is blocked by anti-bot
+            if (isTikTokUrl(url)) {
+                val tikWm = extractTikTokViaTikWm(url)
+                if (tikWm != null && tikWm.links.isNotEmpty()) {
+                    return@withContext Result.success(tikWm)
+                }
+            }
 
             // 6. Fallback: inspect HTTP response headers + HTML page scraping
             try {
@@ -217,51 +758,8 @@ class MediaExtractorEngine(
             val jsonStart = rawOut.indexOf('{')
             if (jsonStart < 0) return@withContext emptyList()
             val root = org.json.JSONObject(rawOut.substring(jsonStart))
-            val out = mutableListOf<SubtitleTrack>()
-            val seenLangs = mutableSetOf<String>()
-            val preferredLang = UniDownApp.instance.prefs.preferredSubtitleLang.value.lowercase()
-            val priorityLangs = listOf(
-                preferredLang, "en", "en-orig", "en-us", "en-gb",
-                "ar", "es", "fr", "de", "pt", "ru", "ja", "ko", "zh-hans", "zh", "it", "tr", "hi"
-            ).distinct()
-
-            listOf("subtitles", "automatic_captions").forEach { key ->
-                val obj = root.optJSONObject(key) ?: return@forEach
-                val allKeys = mutableListOf<String>()
-                val it = obj.keys()
-                while (it.hasNext()) allKeys.add(it.next())
-                val sortedKeys = allKeys.sortedWith(
-                    compareBy<String>(
-                        { lang ->
-                            val idx = priorityLangs.indexOf(lang.lowercase())
-                            if (idx >= 0) idx else Int.MAX_VALUE
-                        },
-                        { it.lowercase() }
-                    )
-                )
-                for (lang in sortedKeys) {
-                    if (lang.equals("live_chat", ignoreCase = true)) continue
-                    if (!seenLangs.add(lang)) continue
-                    val arr = obj.optJSONArray(lang) ?: continue
-                    var chosenExt = ""
-                    var chosenUrl = ""
-                    for (i in 0 until arr.length()) {
-                        val fmt = arr.optJSONObject(i) ?: continue
-                        val ext = fmt.optString("ext").lowercase()
-                        val url = fmt.optString("url")
-                        if (url.isBlank()) continue
-                        if (ext == "srt" || (ext == "vtt" && chosenExt != "srt") || chosenUrl.isBlank()) {
-                            chosenExt = ext.ifBlank { "vtt" }
-                            chosenUrl = url
-                            if (ext == "srt") break
-                        }
-                    }
-                    if (chosenUrl.isNotBlank()) {
-                        out.add(SubtitleTrack(lang = lang, ext = chosenExt, url = chosenUrl))
-                    }
-                }
-            }
-            out.take(60)
+            val preferredLang = UniDownApp.instance.prefs.preferredSubtitleLang.value
+            parseSubtitlesFromJson(root, preferredLang)
         } catch (_: Throwable) {
             emptyList()
         } finally {
@@ -393,13 +891,32 @@ class MediaExtractorEngine(
             ephemeralCookieFile = SiteCookieStore(appContext).writeEphemeralNetscapeCookiesFile(targetUrl)
             val request = YoutubeDLRequest(targetUrl).apply {
                 addOption("--no-playlist")
+                addOption("--skip-download")
+                addOption("--dump-single-json")
                 addOption("--no-warnings")
+                if (isTikTokUrl(targetUrl)) {
+                    addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
+                }
                 if (ephemeralCookieFile != null) {
                     addOption("--cookies", ephemeralCookieFile.absolutePath)
                 }
             }
-            val info: VideoInfo = YoutubeDL.getInstance().getInfo(request)
-            val mapped = mapVideoInfo(info, targetUrl, fallbackHost)
+            val response = YoutubeDL.getInstance().execute(request, null)
+            val rawOut = response.out.orEmpty().trim()
+            val jsonStart = rawOut.indexOf('{')
+            if (jsonStart < 0) {
+                return Result.failure(IllegalStateException("No streams returned for URL"))
+            }
+            val root = org.json.JSONObject(rawOut.substring(jsonStart))
+            val preferHighCodec = runCatching { UniDownApp.instance.prefs.preferredVideoCodec.value == "HIGH" }.getOrDefault(false)
+            val preferredSubLang = runCatching { UniDownApp.instance.prefs.preferredSubtitleLang.value }.getOrDefault("en")
+            val mapped = parseYtDlpJson(
+                root = root,
+                originalUrl = targetUrl,
+                fallbackHost = fallbackHost,
+                preferHighCodec = preferHighCodec,
+                preferredSubtitleLang = preferredSubLang
+            )
             if (mapped != null && mapped.links.isNotEmpty()) {
                 Result.success(mapped)
             } else {
@@ -413,8 +930,7 @@ class MediaExtractorEngine(
                 lower.contains("cookies") ||
                 lower.contains("login") ||
                 lower.contains("members-only") ||
-                lower.contains("private") ||
-                lower.contains("403")
+                lower.contains("private")
             if (needsCookies) {
                 Result.failure(
                     SiteCookieRequiredException(
@@ -431,206 +947,28 @@ class MediaExtractorEngine(
         }
     }
 
-    private fun mapVideoInfo(
-        info: VideoInfo,
-        originalUrl: String,
-        fallbackHost: String
-    ): DownloadInfoModel? {
-        val formats = info.formats.orEmpty().filter { fmt ->
-            !fmt.url.isNullOrBlank() && fmt.ext != "mhtml" && fmt.vcodec != "images"
-        }
-
-        val audioFormats = formats.filter { fmt ->
-            val a = fmt.acodec
-            val v = fmt.vcodec
-            !a.isNullOrBlank() && a != "none" && (v.isNullOrBlank() || v == "none")
-        }.sortedWith(
-            compareByDescending<VideoFormat> { (it.ext ?: "").equals("m4a", ignoreCase = true) }
-                .thenByDescending { it.abr }
-                .thenByDescending { it.tbr }
-        )
-
-        val bestAudio = audioFormats.firstOrNull()
-        val links = mutableListOf<MediaLink>()
-
-        val videoFormats = formats.filter { fmt ->
-            val v = fmt.vcodec
-            !v.isNullOrBlank() && v != "none"
-        }
-
-        // Keep the cleanest representative stream per resolution height (prefer MP4/H264 & combined audio)
-        val byResolution = videoFormats
-            .groupBy { fmt -> if (fmt.height > 0) fmt.height else -1 }
-            .entries
-            .sortedByDescending { it.key }
-
-        val preferHighCodec = runCatching { UniDownApp.instance.prefs.preferredVideoCodec.value == "HIGH" }.getOrDefault(false)
-        for ((height, candidates) in byResolution) {
-            val sorted = candidates.sortedWith(
-                compareByDescending<VideoFormat> { hasAudioTrack(it) }
-                    .thenByDescending {
-                        val vc = (it.vcodec ?: "").lowercase()
-                        if (preferHighCodec) vc.startsWith("av01") || vc.startsWith("vp9") || vc.startsWith("vp09")
-                        else vc.startsWith("avc")
-                    }
-                    .thenByDescending { (it.ext ?: "").equals("mp4", ignoreCase = true) }
-                    .thenByDescending { !(it.url ?: "").contains(".m3u8", ignoreCase = true) }
-                    .thenByDescending { it.fps }
-                    .thenByDescending { it.tbr }
-            )
-
-            // If we have multiple candidates (e.g., 1080p60 + 1080p, or combined + non-watermarked), take top candidate
-            val chosen = sorted.firstOrNull() ?: continue
-            val chosenUrl = chosen.url ?: continue
-            val isHls = chosenUrl.contains(".m3u8", ignoreCase = true)
-            val chosenExt = if (isHls) "m3u8" else (chosen.ext?.lowercase()?.ifBlank { "mp4" } ?: "mp4")
-            val headers = buildHeaders(chosen.httpHeaders, info.httpHeaders)
-            val needsAudioMerge = !hasAudioTrack(chosen) && !isHls && bestAudio?.url != null
-
-            val labelParts = buildList {
-                if (height > 0) add("${height}p")
-                if (chosen.fps > 30) add("${chosen.fps}fps")
-                val note = chosen.formatNote?.takeIf { it.isNotBlank() && !it.equals("${height}p", ignoreCase = true) }
-                if (note != null && !note.startsWith("DASH", ignoreCase = true)) add(note)
-                if (needsAudioMerge) add("HD + Audio Merge")
-                else if (isHls) add("HLS")
+    private fun extractTikTokViaTikWm(targetUrl: String): DownloadInfoModel? {
+        return try {
+            val form = FormBody.Builder()
+                .add("url", targetUrl)
+                .add("hd", "1")
+                .build()
+            val req = Request.Builder()
+                .url("https://www.tikwm.com/api/")
+                .post(form)
+                .header("User-Agent", UA)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Referer", "https://www.tikwm.com/")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string()?.trim().orEmpty()
+                if (!body.startsWith("{")) return null
+                parseTikWmJson(org.json.JSONObject(body), targetUrl)
             }
-            val qualityLabel = labelParts.joinToString(" • ").ifBlank { chosen.format ?: "Video" }
-
-            val chosenSize = formatSize(chosen)
-            val audioUrl = bestAudio?.url
-            val urls = if (needsAudioMerge && !audioUrl.isNullOrBlank()) {
-                val audioExt = bestAudio.ext?.lowercase()?.ifBlank { "m4a" } ?: "m4a"
-                val audioHeaders = buildHeaders(bestAudio.httpHeaders, info.httpHeaders)
-                listOf(
-                    MediaUrl(url = chosenUrl, extension = chosenExt, request = headers),
-                    MediaUrl(url = audioUrl, extension = audioExt, request = audioHeaders)
-                )
-            } else {
-                listOf(MediaUrl(url = chosenUrl, extension = chosenExt, request = headers))
-            }
-
-            val totalEstimatedSize = when {
-                chosenSize != null && needsAudioMerge -> chosenSize + (formatSize(bestAudio) ?: 0L)
-                chosenSize != null -> chosenSize
-                else -> null
-            }
-
-            links.add(
-                MediaLink(
-                    quality = qualityLabel,
-                    extension = if (needsAudioMerge || isHls) "mp4" else chosenExt,
-                    sizeBytes = totalEstimatedSize,
-                    thumbnail = info.thumbnail,
-                    urls = urls
-                )
-            )
-            if (links.size >= 10) break
+        } catch (_: Throwable) {
+            null
         }
-
-        // Add top audio-only downloads (1-tap Tagged MP3 + native M4A/WEBM)
-        bestAudio?.url?.let { bestAudioUrl ->
-            val srcExt = bestAudio.ext?.lowercase()?.ifBlank { "m4a" } ?: "m4a"
-            links.add(
-                MediaLink(
-                    quality = "Audio MP3 (320 kbps · Cover + Tags)",
-                    extension = "mp3",
-                    sizeBytes = formatSize(bestAudio),
-                    thumbnail = info.thumbnail,
-                    urls = listOf(
-                        MediaUrl(
-                            url = bestAudioUrl,
-                            extension = srcExt,
-                            request = buildHeaders(bestAudio.httpHeaders, info.httpHeaders)
-                        )
-                    )
-                )
-            )
-        }
-        audioFormats
-            .distinctBy { it.ext?.lowercase() }
-            .take(2)
-            .forEach { audioFmt ->
-                val aUrl = audioFmt.url ?: return@forEach
-                val ext = audioFmt.ext?.lowercase()?.ifBlank { "m4a" } ?: "m4a"
-                val kbps = audioFmt.abr.takeIf { it > 0 } ?: audioFmt.tbr
-                val q = buildString {
-                    append("Audio ${ext.uppercase()}")
-                    if (kbps > 0) append(" (${kbps} kbps)")
-                }
-                links.add(
-                    MediaLink(
-                        quality = q,
-                        extension = ext,
-                        sizeBytes = formatSize(audioFmt),
-                        thumbnail = info.thumbnail,
-                        urls = listOf(
-                            MediaUrl(
-                                url = aUrl,
-                                extension = ext,
-                                request = buildHeaders(audioFmt.httpHeaders, info.httpHeaders)
-                            )
-                        )
-                    )
-                )
-            }
-
-        // Fallback if extractor returned a single direct URL in VideoInfo.url
-        if (links.isEmpty() && !info.url.isNullOrBlank()) {
-            val directUrl = info.url!!
-            val isHls = directUrl.contains(".m3u8", ignoreCase = true)
-            val ext = if (isHls) "mp4" else (info.ext?.lowercase()?.ifBlank { "mp4" } ?: "mp4")
-            links.add(
-                MediaLink(
-                    quality = info.resolution?.ifBlank { null } ?: "Best Quality",
-                    extension = ext,
-                    sizeBytes = info.fileSize.takeIf { it > 0 } ?: info.fileSizeApproximate.takeIf { it > 0 },
-                    thumbnail = info.thumbnail,
-                    urls = listOf(
-                        MediaUrl(
-                            url = directUrl,
-                            extension = if (isHls) "m3u8" else ext,
-                            request = buildHeaders(null, info.httpHeaders)
-                        )
-                    )
-                )
-            )
-        }
-
-        if (links.isEmpty()) return null
-
-        val siteName = info.extractorKey?.ifBlank { null }
-            ?: info.extractor?.ifBlank { null }
-            ?: fallbackHost
-
-        return DownloadInfoModel(
-            title = info.title?.ifBlank { null } ?: fallbackHost,
-            site = siteName,
-            url = info.webpageUrl?.ifBlank { null } ?: originalUrl,
-            username = info.uploader.orEmpty(),
-            thumbnail = info.thumbnail,
-            links = links
-        )
-    }
-
-    private fun hasAudioTrack(fmt: VideoFormat): Boolean {
-        val ac = fmt.acodec
-        return !ac.isNullOrBlank() && ac != "none"
-    }
-
-    private fun formatSize(fmt: VideoFormat?): Long? {
-        if (fmt == null) return null
-        return fmt.fileSize.takeIf { it > 0 } ?: fmt.fileSizeApproximate.takeIf { it > 0 }
-    }
-
-    private fun buildHeaders(
-        primary: Map<String, String>?,
-        fallback: Map<String, String>?
-    ): UrlRequest? {
-        val merged = linkedMapOf<String, String>()
-        fallback?.forEach { (k, v) -> merged[k] = v }
-        primary?.forEach { (k, v) -> merged[k] = v }
-        return if (merged.isEmpty()) null else UrlRequest(headers = merged)
     }
 
     private fun tryCustomApi(targetUrl: String, apiUrl: String): DownloadInfoModel? {

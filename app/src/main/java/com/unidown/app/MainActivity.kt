@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.unidown.app.data.db.DownloadStatus
 import com.unidown.app.engine.security.SecurityPrivacyHelper
 import com.unidown.app.engine.security.VaultAuthHelper
 import com.unidown.app.ui.downloads.DownloadsScreen
@@ -299,6 +300,10 @@ private fun MainShell(
     onClearRequestedTab: () -> Unit = {}
 ) {
     val prefs = UniDownApp.instance.prefs
+    val allDownloads by remember { UniDownApp.instance.database.downloadDao().observeAll() }.collectAsState(initial = emptyList())
+    val activeCount = remember(allDownloads) {
+        allDownloads.count { it.status in setOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING, DownloadStatus.MERGING) }
+    }
     var currentTab by remember {
         mutableStateOf(
             runCatching { MainTab.valueOf(prefs.lastOpenedTab.value) }.getOrDefault(MainTab.SEARCH)
@@ -334,7 +339,24 @@ private fun MainShell(
                     NavigationBarItem(
                         selected = currentTab == tab,
                         onClick = { currentTab = tab },
-                        icon = { Icon(icon, contentDescription = stringResource(labelRes)) },
+                        icon = {
+                            if (tab == MainTab.DOWNLOADS && activeCount > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = BrandTeal,
+                                            contentColor = Color.White
+                                        ) {
+                                            Text(if (activeCount > 99) "99+" else "$activeCount")
+                                        }
+                                    }
+                                ) {
+                                    Icon(icon, contentDescription = stringResource(labelRes))
+                                }
+                            } else {
+                                Icon(icon, contentDescription = stringResource(labelRes))
+                            }
+                        },
                         label = { Text(stringResource(labelRes)) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = BrandTeal,

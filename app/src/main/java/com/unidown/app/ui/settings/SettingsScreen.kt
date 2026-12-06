@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -51,6 +53,14 @@ import com.unidown.app.ui.theme.PlusGoldGradient
 import com.yausername.youtubedl_android.YoutubeDL
 import com.unidown.app.R
 import kotlinx.coroutines.launch
+
+private enum class SettingsSection(val label: String) {
+    DOWNLOADS("Downloads & Quality"),
+    NETWORK_ENGINE("Network & Engine"),
+    PRIVACY_VAULT("Privacy & Vault"),
+    APPEARANCE("Appearance & Player"),
+    ACCOUNTS_STORAGE("Accounts & Storage")
+}
 
 @Composable
 fun SettingsScreen() {
@@ -134,6 +144,11 @@ fun SettingsScreen() {
     var pendingVaultPinVerifyAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var ytdlpVersion by remember { mutableStateOf<String?>(null) }
     var isUpdatingYtdlp by remember { mutableStateOf(false) }
+    var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+
+    BackHandler(enabled = activeSection != null) {
+        activeSection = null
+    }
 
     LaunchedEffect(Unit) {
         storageStats = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.computeStorageStats() }
@@ -163,33 +178,124 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        // Free Forever Feel-Good Banner Card
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(PlusGoldGradient)
-                    .padding(16.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AllInclusive, contentDescription = null, tint = Color.Black, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(stringResource(R.string.free_forever_title), color = Color.Black, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                        Text(stringResource(R.string.free_forever_subtitle), color = Color.Black.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+            if (activeSection == null) {
+                Text(
+                    text = stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    IconButton(onClick = { activeSection = null }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = activeSection!!.label,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
+        if (activeSection == null) {
+            storageStats?.let { stats ->
+                item {
+                    val totalUsed = stats.myFilesBytes + stats.vaultBytes + stats.trashBytes + stats.tempCacheBytes
+                    SettingsCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("App Storage", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "${FormatUtils.formatBytes(totalUsed)} used",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = BrandTeal,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Files ${FormatUtils.formatBytes(stats.myFilesBytes)} · Vault ${FormatUtils.formatBytes(stats.vaultBytes)} · Cache ${FormatUtils.formatBytes(stats.tempCacheBytes)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                val themeLabel = when (themeMode) {
+                    1 -> "Dark"
+                    2 -> "Light"
+                    else -> "System"
+                }
+                val downloadsSummary = "$preferredQuality · $preferredVideoCodec · $parallelConnections chunks${if (wifiOnlyDownloads) " · Wi-Fi only" else ""}"
+                val engineSummary = "yt-dlp ${ytdlpVersion ?: "ready"}${if (customApiUrl.isNotBlank()) " · Custom API" else ""}"
+                val privacySummary = "${if (vaultLockEnabled) "Vault locked" else "Vault open"} · ${if (stripExifEnabled) "EXIF strip on" else "EXIF strip off"}"
+                val appearanceSummary = "$themeLabel · ${language.uppercase()} · PiP ${if (pipEnabled) "on" else "off"}"
+                val accountsSummary = "IG ${if (igSession != null) "connected" else "signed out"} · ${savedCookieDomains.size} site cookies"
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsHubRow(
+                        icon = Icons.Rounded.Download,
+                        title = SettingsSection.DOWNLOADS.label,
+                        summary = downloadsSummary,
+                        onClick = { activeSection = SettingsSection.DOWNLOADS }
+                    )
+                    SettingsHubRow(
+                        icon = Icons.Rounded.Tune,
+                        title = SettingsSection.NETWORK_ENGINE.label,
+                        summary = engineSummary,
+                        onClick = { activeSection = SettingsSection.NETWORK_ENGINE }
+                    )
+                    SettingsHubRow(
+                        icon = Icons.Rounded.Shield,
+                        title = SettingsSection.PRIVACY_VAULT.label,
+                        summary = privacySummary,
+                        onClick = { activeSection = SettingsSection.PRIVACY_VAULT }
+                    )
+                    SettingsHubRow(
+                        icon = Icons.Rounded.Palette,
+                        title = SettingsSection.APPEARANCE.label,
+                        summary = appearanceSummary,
+                        onClick = { activeSection = SettingsSection.APPEARANCE }
+                    )
+                    SettingsHubRow(
+                        icon = Icons.Rounded.ManageAccounts,
+                        title = SettingsSection.ACCOUNTS_STORAGE.label,
+                        summary = accountsSummary,
+                        onClick = { activeSection = SettingsSection.ACCOUNTS_STORAGE }
+                    )
+                }
+            }
+
+            item {
+                SectionHeader(stringResource(R.string.sec_about))
+                SettingsCard {
+                    Text(
+                        "UNI-Down v${com.unidown.app.BuildConfig.VERSION_NAME} (${com.unidown.app.BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.about_foss_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+
+        if (activeSection == SettingsSection.APPEARANCE) {
         // Appearance & Language
         item { SectionHeader(stringResource(R.string.sec_appearance)) }
         item {
@@ -257,6 +363,8 @@ fun SettingsScreen() {
         }
 
         // Download Settings
+        }
+        if (activeSection == SettingsSection.DOWNLOADS) {
         item { SectionHeader(stringResource(R.string.sec_downloads)) }
         item {
             SettingsCard {
@@ -509,6 +617,8 @@ fun SettingsScreen() {
         }
 
         // Files & Storage
+        }
+        if (activeSection == SettingsSection.ACCOUNTS_STORAGE) {
         item { SectionHeader(stringResource(R.string.sec_files)) }
         item {
             SettingsCard {
@@ -567,6 +677,8 @@ fun SettingsScreen() {
         }
 
         // Media Player Settings
+        }
+        if (activeSection == SettingsSection.APPEARANCE) {
         item { SectionHeader(stringResource(R.string.sec_player)) }
         item {
             SettingsCard {
@@ -592,6 +704,8 @@ fun SettingsScreen() {
         }
 
         // Extractor Engine Settings
+        }
+        if (activeSection == SettingsSection.NETWORK_ENGINE) {
         item { SectionHeader(stringResource(R.string.sec_extractor)) }
         item {
             SettingsCard {
@@ -684,6 +798,8 @@ fun SettingsScreen() {
         }
 
         // Instagram Account (Stories & Private Media)
+        }
+        if (activeSection == SettingsSection.ACCOUNTS_STORAGE) {
         item { SectionHeader(stringResource(R.string.sec_instagram)) }
         item {
             SettingsCard {
@@ -764,6 +880,8 @@ fun SettingsScreen() {
         }
 
         // Privacy & Security Controls
+        }
+        if (activeSection == SettingsSection.PRIVACY_VAULT) {
         item { SectionHeader(stringResource(R.string.sec_privacy)) }
         item {
             SettingsCard {
@@ -915,22 +1033,6 @@ fun SettingsScreen() {
             }
         }
 
-        item {
-            SectionHeader(stringResource(R.string.sec_about))
-            SettingsCard {
-                Text(
-                    "UNI-Down v${com.unidown.app.BuildConfig.VERSION_NAME} (${com.unidown.app.BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.about_foss_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -1033,6 +1135,56 @@ fun SettingsScreen() {
                 TextButton(onClick = { showApiDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsHubRow(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BrandTeal.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

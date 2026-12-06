@@ -373,6 +373,9 @@ class ChunkedDownloader(
                 return
             } catch (t: Throwable) {
                 if (t is RangeIgnoredException) throw t
+                if (t is HttpStatusException && t.code in setOf(400, 401, 403, 404, 410)) {
+                    throw t
+                }
                 lastError = t
                 attempt++
                 delay(500L * attempt)

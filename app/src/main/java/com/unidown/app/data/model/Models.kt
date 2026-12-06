@@ -11,7 +11,8 @@ data class MediaUrl(
     @SerializedName("url") val url: String,
     @SerializedName("extension") val extension: String = "mp4",
     @SerializedName("range") val range: Long = 6_291_456L,
-    @SerializedName("request") val request: UrlRequest? = null
+    @SerializedName("request") val request: UrlRequest? = null,
+    @SerializedName("formatId") val formatId: String? = null
 )
 
 data class MediaLink(
@@ -20,7 +21,13 @@ data class MediaLink(
     @SerializedName("size") val sizeBytes: Long? = null,
     @SerializedName("thumbnail") val thumbnail: String? = null,
     @SerializedName("urls") val urls: List<MediaUrl> = emptyList(),
-    @SerializedName("commands") val commands: List<String>? = null
+    @SerializedName("commands") val commands: List<String>? = null,
+    @SerializedName("formatId") val formatId: String? = null,
+    @SerializedName("vcodec") val vcodec: String? = null,
+    @SerializedName("acodec") val acodec: String? = null,
+    @SerializedName("fps") val fps: Int? = null,
+    @SerializedName("isAudioOnly") val isAudioOnly: Boolean = false,
+    @SerializedName("hasWatermark") val hasWatermark: Boolean? = null
 )
 
 data class SubtitleTrack(
@@ -37,7 +44,8 @@ data class DownloadInfoModel(
     @SerializedName("source") val source: Int = 0,
     @SerializedName("thumbnail") val thumbnail: String? = null,
     @SerializedName("links") val links: List<MediaLink> = emptyList(),
-    @SerializedName("subtitles") val subtitles: List<SubtitleTrack> = emptyList()
+    @SerializedName("subtitles") val subtitles: List<SubtitleTrack> = emptyList(),
+    @SerializedName("durationSec") val durationSec: Long? = null
 )
 
 data class DownloadInfoScriptOutput(

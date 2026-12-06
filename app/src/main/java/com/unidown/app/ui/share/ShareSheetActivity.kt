@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +38,7 @@ import com.unidown.app.data.model.DownloadInfoModel
 import com.unidown.app.engine.downloader.DownloadService
 import com.unidown.app.engine.extractor.MediaExtractorEngine
 import com.unidown.app.engine.extractor.SiteCookieRequiredException
+import com.unidown.app.engine.extractor.YtDlpManager
 import com.unidown.app.engine.instagram.InstagramLoginRequiredException
 import com.unidown.app.engine.security.SecurityPrivacyHelper
 import com.unidown.app.engine.security.VaultAuthHelper
@@ -46,6 +48,7 @@ import com.unidown.app.ui.security.SiteCookieLoginActivity
 import com.unidown.app.ui.theme.BrandTeal
 import com.unidown.app.ui.theme.ErrorRed
 import com.unidown.app.ui.theme.UniDownTheme
+import com.unidown.app.ui.theme.WarningOrange
 import kotlinx.coroutines.launch
 
 /**
@@ -286,29 +289,139 @@ private fun ShareOverlaySheet(
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.sign_in_cookie_picker), color = Color.White)
                         }
+                    } else {
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { retryTick++ },
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Retry", color = Color.White)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        isLoading = true
+                                        YtDlpManager.update(context.applicationContext)
+                                        retryTick++
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Update yt-dlp", color = BrandTeal)
+                            }
+                        }
                     }
                 }
             } else {
                 info?.let { model ->
+                    val audioExts = remember { setOf("mp3", "m4a", "opus", "ogg", "wav", "flac", "aac") }
+                    val videoLinks = remember(model.links) {
+                        model.links.filter { !it.isAudioOnly && it.extension.lowercase() !in audioExts }
+                    }
+                    val audioLinks = remember(model.links, videoLinks) {
+                        model.links.filter { it !in videoLinks }
+                    }
+                    var selectedTab by remember(model.url) {
+                        mutableIntStateOf(if (videoLinks.isNotEmpty()) 0 else 1)
+                    }
+                    val displayedLinks = remember(selectedTab, videoLinks, audioLinks, model.links) {
+                        if (videoLinks.isNotEmpty() && audioLinks.isNotEmpty()) {
+                            if (selectedTab == 0) videoLinks else audioLinks
+                        } else {
+                            model.links
+                        }
+                    }
+                    val canDownloadAll = (model.site.equals("Instagram", ignoreCase = true) && model.links.size > 1) ||
+                        (model.site.equals("TikTok", ignoreCase = true) && model.links.count { it.extension.equals("jpg", true) } > 1)
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!model.thumbnail.isNullOrBlank()) {
-                            AsyncImage(
-                                model = model.thumbnail,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 96.dp, height = 60.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                AsyncImage(
+                                    model = model.thumbnail,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                model.durationSec?.takeIf { it > 0L }?.let { dur ->
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = Color.Black.copy(alpha = 0.76f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                    ) {
+                                        Text(
+                                            text = FormatUtils.formatDuration(dur.toDouble()),
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(Modifier.width(12.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(model.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(model.site, style = MaterialTheme.typography.labelMedium, color = BrandTeal)
+                            Text(
+                                text = model.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = BrandTeal.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = model.site,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrandTeal,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (model.username.isNotBlank()) {
+                                    Text(
+                                        text = model.username,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
-                        if (model.site.equals("Instagram", ignoreCase = true) && model.links.size > 1) {
+                        if (canDownloadAll) {
+                            val batchLinks = if (model.site.equals("TikTok", ignoreCase = true)) {
+                                model.links.filter { it.extension.equals("jpg", true) }
+                            } else {
+                                model.links
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        model.links.forEachIndexed { idx, lk ->
+                                        batchLinks.forEachIndexed { idx, lk ->
                                             DownloadService.enqueue(
                                                 context = context.applicationContext,
                                                 info = model.copy(title = "${model.title}_${idx + 1}"),
@@ -324,7 +437,35 @@ private fun ShareOverlaySheet(
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Text("All (${model.links.size})", color = Color.White, fontSize = 12.sp)
+                                Text("All (${batchLinks.size})", color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    if (videoLinks.isNotEmpty() && audioLinks.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = selectedTab == 0,
+                                onClick = { selectedTab = 0 },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = BrandTeal.copy(alpha = 0.16f),
+                                    activeContentColor = BrandTeal
+                                )
+                            ) {
+                                Text("Video (${videoLinks.size})")
+                            }
+                            SegmentedButton(
+                                selected = selectedTab == 1,
+                                onClick = { selectedTab = 1 },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = BrandTeal.copy(alpha = 0.16f),
+                                    activeContentColor = BrandTeal
+                                )
+                            ) {
+                                Text("Audio (${audioLinks.size})")
                             }
                         }
                     }
@@ -372,8 +513,8 @@ private fun ShareOverlaySheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.heightIn(max = 320.dp)
                     ) {
-                        val preferredLink = DownloadService.selectPreferredLink(model.links, prefs.preferredQuality.value)
-                        items(model.links) { link ->
+                        val preferredLink = DownloadService.selectPreferredLink(displayedLinks, prefs.preferredQuality.value)
+                        items(displayedLinks) { link ->
                             val isPreferred = link == preferredLink
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -414,12 +555,67 @@ private fun ShareOverlaySheet(
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(link.quality ?: "Original", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                        link.sizeBytes?.let { sz ->
-                                            Text(FormatUtils.formatBytes(sz), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = link.quality ?: "Original",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val metaTags = buildList {
+                                            link.vcodec?.let { add(it) }
+                                            link.acodec?.let { add(it) }
+                                            when (link.hasWatermark) {
+                                                false -> add("No Watermark")
+                                                true -> add("Watermark")
+                                                null -> Unit
+                                            }
+                                        }
+                                        if (metaTags.isNotEmpty()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                metaTags.forEach { tag ->
+                                                    val isNoWatermark = tag == "No Watermark"
+                                                    val isWatermark = tag == "Watermark"
+                                                    Surface(
+                                                        shape = RoundedCornerShape(5.dp),
+                                                        color = when {
+                                                            isNoWatermark -> BrandTeal.copy(alpha = 0.14f)
+                                                            isWatermark -> WarningOrange.copy(alpha = 0.14f)
+                                                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = tag,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = if (isNoWatermark) FontWeight.SemiBold else FontWeight.Normal,
+                                                            color = when {
+                                                                isNoWatermark -> BrandTeal
+                                                                isWatermark -> WarningOrange
+                                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                            },
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
-                                    Icon(Icons.Rounded.Download, contentDescription = null, tint = BrandTeal)
+                                    Spacer(Modifier.width(8.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        link.sizeBytes?.let { sz ->
+                                            Text(
+                                                text = FormatUtils.formatBytes(sz),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = BrandTeal)
+                                    }
                                 }
                             }
                         }
